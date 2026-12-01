@@ -1,9 +1,14 @@
-import { ApplyConstellationPayload, ApplyConstellationResult, ResolveConstellationPayload, ResolveConstellationResult } from "@zodiaceco/api-types";
-import {type UUID} from 'crypto'
-import { ApiClient } from "./client";
+import {
+  ApplyConstellationPayload,
+  ApplyConstellationResult,
+  ResolveConstellationPayload,
+  ResolveConstellationResult,
+} from '@zodiaceco/api-types'
+import { type UUID } from 'crypto'
+import { ApiClient } from './client'
 
 export class ConstellationApiClient extends ApiClient {
-   /**
+  /**
    * Stores a specification as the constellation's next revision, and answers
    * with a url to review and deploy it. Applying does not deploy anything, and
    * re-applying an undeployed revision replaces it rather than stacking.

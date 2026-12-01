@@ -138,4 +138,3 @@ export const formatIssues = (
       return where === '' ? `  • ${message}` : `  • ${where}: ${message}`
     }),
   ].join('\n')
-
