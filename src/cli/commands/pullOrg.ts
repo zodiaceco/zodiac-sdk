@@ -4,11 +4,11 @@ import type {
   ResolveConstellationPayload,
 } from '@zodiaceco/api-types'
 import type { ResolvedConfig } from '../config'
-import { ApiClient } from '../../api'
 import { getAddress } from 'ethers'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { resolveZodiacDir } from '../../paths'
+import { ConstellationApiClient, OrganizationApiClient } from '../../api'
 
 /**
  * Writes `value` as source: as a JavaScript expression, or as the type
@@ -97,13 +97,16 @@ const isBareKey = (key: string): boolean =>
   (/^\d+$/.test(key) && String(Number(key)) === key)
 
 export const pullOrg = async (config: ResolvedConfig) => {
-  const client = new ApiClient({
+  const orgClient = new OrganizationApiClient({
+    apiKey: config.apiKey,
+  })
+  const constellationClient = new ConstellationApiClient({
     apiKey: config.apiKey,
   })
 
   const [users, workspaceAccounts] = await Promise.all([
-    client.listUsers(),
-    client.listAccounts(),
+    orgClient.listUsers(),
+    orgClient.listAccounts(),
   ])
 
   // The generated accounts carry their onchain state so a node reads as the
@@ -124,11 +127,13 @@ export const pullOrg = async (config: ResolvedConfig) => {
   const allAccounts = workspaceAccounts.flatMap((ws) => ws.accounts)
   const resolved = new Map<
     string,
-    Awaited<ReturnType<typeof client.resolveConstellation>>['result'][number]
+    Awaited<
+      ReturnType<typeof constellationClient.resolveConstellation>
+    >['result'][number]
   >()
 
   if (allAccounts.length > 0) {
-    const { result } = await client.resolveConstellation(
+    const { result } = await constellationClient.resolveConstellation(
       workspaceAccounts[0].workspaceId, // any workspace works for the resolve route
       {
         specification: allAccounts.map(asNodeReference),

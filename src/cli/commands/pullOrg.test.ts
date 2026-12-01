@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { getAddress } from 'ethers'
 import ts from 'typescript'
+import { ConstellationApiClient, OrganizationApiClient } from '../../api'
 
 const mockUsers = [
   {
@@ -118,13 +119,16 @@ const mockResolvedOwner = {
 }
 
 mock.module('../../api', () => ({
-  ApiClient: class {
+  OrganizationApiClient: class {
     listUsers() {
       return Promise.resolve(mockUsers)
     }
     listAccounts() {
       return Promise.resolve(mockAccounts)
     }
+  },
+
+  ConstellationApiClient: class {
     resolveConstellation(
       _workspaceId: string,
       payload: {

@@ -12,7 +12,7 @@ import {
   type ConstellationPermission,
   type PermissionEntry,
 } from './permissionEntries'
-import { ApiClient, ApiRequestError, formatIssues } from './api'
+import { ApiRequestError, ConstellationApiClient, formatIssues } from './api'
 import type {
   ConstellationMeta,
   ConstellationNode,
@@ -22,7 +22,7 @@ import type {
 
 type PushOpts = {
   /** API client instance. Defaults to a client configured from environment variables. */
-  api?: ApiClient
+  api?: ConstellationApiClient
   /** API key for the default client, instead of `ZODIAC_API_KEY`. */
   apiKey?: string
   /**
@@ -58,7 +58,7 @@ export async function push(
   nodes: ConstellationNode[] | { [key: string]: ConstellationNode },
   opts?: PushOpts
 ): Promise<ApplyConstellationResult[]> {
-  const api = opts?.api ?? new ApiClient({ apiKey: opts?.apiKey })
+  const api = opts?.api ?? new ConstellationApiClient({ apiKey: opts?.apiKey })
   const { refs, groups } = groupNodes(nodes)
 
   const results: ApplyConstellationResult[] = []
@@ -91,7 +91,7 @@ export async function check(
   nodes: ConstellationNode[] | { [key: string]: ConstellationNode },
   opts?: CheckOpts
 ): Promise<void> {
-  const api = opts?.api ?? new ApiClient({ apiKey: opts?.apiKey })
+  const api = opts?.api ?? new ConstellationApiClient({ apiKey: opts?.apiKey })
   const { refs, groups } = groupNodes(nodes)
 
   for (const { meta, nodes: groupNodes } of groups) {
