@@ -9,9 +9,7 @@ import {
   PermissionEntry,
   toAnnotation,
 } from '../permissionEntries'
-import { RefsIndex } from './groupNodes'
-import { isConstellationNode } from './isConstellationNode'
-import { labelKey } from './labelKey'
+import { isConstellationNode, labelKey, RefsIndex } from './groupNodes'
 
 /**
  * What situates a node rather than configures it: which account it is, and how

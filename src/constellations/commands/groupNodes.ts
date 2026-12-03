@@ -4,9 +4,6 @@ import {
   ConstellationNode,
   ConstellationNodeInternal,
 } from '../constellation'
-import { constellationKey } from './constellationKey'
-import { isConstellationNode } from './isConstellationNode'
-import { labelKey } from './labelKey'
 
 // Nodes by the constellation they belong to: one call can apply several.
 export function groupNodes(
@@ -84,4 +81,27 @@ function deriveRefs(
   }
 
   return { byIdentity, byLabel }
+}
+
+export function constellationKey(meta: ConstellationMeta): string {
+  return `${meta.workspaceId}:${meta.chain}:${meta.label}`
+}
+
+export function labelKey(node: ConstellationNodeInternal): string {
+  return `${constellationKey(node._constellation)}:${node.type}:${node.label}`
+}
+
+export function isConstellationNode(
+  value: unknown
+): value is ConstellationNodeInternal {
+  if (typeof value === 'function' || typeof value === 'object') {
+    const obj = value as any
+    return (
+      obj != null &&
+      typeof obj.type === 'string' &&
+      typeof obj.chain === 'number' &&
+      typeof obj._constellation === 'object'
+    )
+  }
+  return false
 }
