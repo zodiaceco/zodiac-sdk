@@ -8,6 +8,7 @@ import {
 import { basename, join, resolve } from 'node:path'
 import open from 'open'
 import { ensureConfigStub } from '../config'
+import { type Html, html } from '../html'
 import { findProjectRoot } from '../projectRoot'
 
 const DEFAULT_APP_URL = 'https://app.zodiac.eco'
@@ -58,18 +59,29 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
   )
   await open(authUrl.toString())
 
-  let code: string
+  const envPath = join(rootDir, '.env')
+  const apiUrl = `${appUrl}/api/v1`
+
+  let apiKey: string
   try {
-    code = await waitForCode(CALLBACK_TIMEOUT_MS)
+    const { code, reply } = await waitForCode(CALLBACK_TIMEOUT_MS)
+
+    // The browser waits on the callback until the key is saved, so its page
+    // tells what happened instead of claiming success up front.
+    try {
+      apiKey = await exchangeCodeForKey(appUrl, code, codeVerifier)
+      writeEnv(envPath, appUrl, {
+        ZODIAC_API_KEY: apiKey,
+        ZODIAC_API_URL: apiUrl,
+      })
+    } catch (error) {
+      reply(error instanceof Error ? error : new Error(String(error)))
+      throw error
+    }
+    reply()
   } finally {
     await close()
   }
-
-  const apiKey = await exchangeCodeForKey(appUrl, code, codeVerifier)
-
-  const envPath = join(rootDir, '.env')
-  const apiUrl = `${appUrl}/api/v1`
-  writeEnv(envPath, appUrl, { ZODIAC_API_KEY: apiKey, ZODIAC_API_URL: apiUrl })
 
   // So a same-run `pull` targets the org we just authorized, not the default.
   process.env.ZODIAC_API_KEY = apiKey
@@ -123,9 +135,15 @@ type StartServerOptions = {
   appUrl: string
 }
 
+type Callback = {
+  code: string
+  /** Answers the waiting browser: success, or the error that stopped the CLI. */
+  reply: (error?: Error) => void
+}
+
 type StartServerResult = {
   port: number
-  waitForCode: (timeoutMs: number) => Promise<string>
+  waitForCode: (timeoutMs: number) => Promise<Callback>
   close: () => Promise<void>
 }
 
@@ -133,12 +151,13 @@ const startCallbackServer = async ({
   expectedState,
   appUrl,
 }: StartServerOptions): Promise<StartServerResult> => {
-  let resolveCode: (code: string) => void = () => {}
+  let resolveCode: (callback: Callback) => void = () => {}
   let rejectCode: (err: Error) => void = () => {}
-  const codePromise = new Promise<string>((res, rej) => {
+  const codePromise = new Promise<Callback>((res, rej) => {
     resolveCode = res
     rejectCode = rej
   })
+  let received = false
 
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== 'GET' || !req.url?.startsWith('/callback')) {
@@ -155,39 +174,73 @@ const startCallbackServer = async ({
       // A stray request — could be a stale browser tab, a malicious
       // local process, etc. Silently 403 and keep waiting for the right
       // one. Don't reject the CLI promise.
-      respondHtml(
+      respondPage(
         res,
         403,
-        renderHtml(
-          'Mismatched state',
-          `<p>This callback didn't match the running <code>zodiac init</code> session. You can close this tab.</p>`
-        )
+        'Mismatched state',
+        html`<p>
+          This callback didn't match the running
+          <code>zodiac init</code> session. You can close this tab.
+        </p>`
       )
       return
     }
 
     if (typeof code !== 'string' || code.length === 0) {
-      respondHtml(
+      respondPage(
         res,
         400,
-        renderHtml(
-          'Missing code',
-          `<p>The callback URL didn't include an auth <code>code</code>. Please re-run <code>zodiac init</code>.</p>`
-        )
+        'Missing code',
+        html`<p>
+          The callback URL didn't include an auth <code>code</code>. Please
+          re-run <code>zodiac init</code>.
+        </p>`
       )
       return
     }
 
-    respondHtml(
-      res,
-      200,
-      renderHtml(
-        'Authorized',
-        `<p>Your CLI now has its API key. You can close this tab and return to your terminal.</p>
-         <p><a href="${escapeHtml(appUrl)}">Back to Zodiac</a></p>`
+    // A reload of the callback tab: the first code is already being used.
+    if (received) {
+      respondPage(
+        res,
+        409,
+        'Already received',
+        html`<p>
+          The CLI already received an auth code for this session. Check your
+          terminal for the result.
+        </p>`
       )
-    )
-    resolveCode(code)
+      return
+    }
+    received = true
+
+    resolveCode({
+      code,
+      reply: (error) => {
+        if (error == null) {
+          respondPage(
+            res,
+            200,
+            'Authorized',
+            html`<p>
+                Your CLI now has its API key. You can close this tab and return
+                to your terminal.
+              </p>
+              <p><a href="${appUrl}">Back to Zodiac</a></p>`
+          )
+          return
+        }
+
+        respondPage(
+          res,
+          500,
+          'Authorization failed',
+          html`<p>The CLI could not get its API key:</p>
+            <p><code>${error.message}</code></p>
+            <p>Please re-run <code>zodiac init</code>.</p>`
+        )
+      },
+    })
   }
 
   const server = createServer(handler)
@@ -204,9 +257,9 @@ const startCallbackServer = async ({
     })
 
   const waitForCode = (timeoutMs: number) =>
-    Promise.race<string>([
+    Promise.race<Callback>([
       codePromise,
-      new Promise<string>((_, rej) =>
+      new Promise<Callback>((_, rej) =>
         setTimeout(() => {
           rejectCode(new Error(`Timed out waiting for CLI auth callback`))
           rej(new Error(`Timed out waiting for CLI auth callback`))
@@ -217,7 +270,12 @@ const startCallbackServer = async ({
   return { port, waitForCode, close }
 }
 
-const respondHtml = (res: ServerResponse, status: number, body: string) => {
+const respondPage = (
+  res: ServerResponse,
+  status: number,
+  title: string,
+  body: Html
+) => {
   // Force the connection to close after the response so the browser
   // doesn't keep waiting on a keep-alive socket once the CLI exits.
   // Resolve only after 'finish' (response handed to the OS) so the
@@ -225,36 +283,48 @@ const respondHtml = (res: ServerResponse, status: number, body: string) => {
   res.setHeader('Connection', 'close')
   res.setHeader('content-type', 'text/html; charset=utf-8')
   res.statusCode = status
-  res.end(body)
+  res.end(page(title, body).toString())
 }
 
-const renderHtml = (title: string, bodyHtml: string) => `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${escapeHtml(title)} — Zodiac CLI</title>
-    <style>
-      body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; color: #1f2937; }
-      h1 { font-weight: 300; font-size: 1.75rem; margin-bottom: 1rem; }
-      code { background: #f3f4f6; padding: 0.125rem 0.375rem; border-radius: 0.25rem; }
-      a { color: #1d4ed8; }
-    </style>
-  </head>
-  <body>
-    <h1>${escapeHtml(title)}</h1>
-    ${bodyHtml}
-  </body>
-</html>
-`
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+const page = (title: string, body: Html) =>
+  html`<!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>${title} — Zodiac CLI</title>
+        <style>
+          body {
+            font:
+              16px/1.5 -apple-system,
+              BlinkMacSystemFont,
+              'Segoe UI',
+              sans-serif;
+            max-width: 32rem;
+            margin: 4rem auto;
+            padding: 0 1rem;
+            color: #1f2937;
+          }
+          h1 {
+            font-weight: 300;
+            font-size: 1.75rem;
+            margin-bottom: 1rem;
+          }
+          code {
+            background: #f3f4f6;
+            padding: 0.125rem 0.375rem;
+            border-radius: 0.25rem;
+          }
+          a {
+            color: #1d4ed8;
+          }
+        </style>
+      </head>
+      <body>
+        <h1>${title}</h1>
+        ${body}
+      </body>
+    </html> `
 
 const writeEnv = (
   envPath: string,
