@@ -28,6 +28,15 @@ zodiac init
 
 Opens a browser tab so you can sign in, pick the org you want to use, and approve a new API key. The key (and matching `ZODIAC_API_URL`) are written to a `.env` file in your project root — labeled after the directory so you can find and revoke it later from [app.zodiac.eco/profile/api-keys](https://app.zodiac.eco/profile/api-keys).
 
+`zodiac init` first asks which kind of key to mint:
+
+- **Personal** (the default): acts as you and stops working when you leave the org.
+- **Organization** (org admins only): attributes no user, stays valid after its
+  creator leaves, and is revoked from
+  [app.zodiac.eco/admin/api-keys](https://app.zodiac.eco/admin/api-keys).
+
+Without a terminal to answer in, such as in CI, it mints a personal key.
+
 **IMPORTANT:** Make sure to add `.env` to your `.gitignore`.
 
 ### 3. Adjust the config file
@@ -450,7 +459,7 @@ Options:
 
 Commands:
   create [directory]   Start a constellation project, like `npm create @zodiaceco`
-  init                 Authorize this directory with a Zodiac org. Opens a browser to mint an API key and writes it to .env.
+  init                 Authorize this directory with a Zodiac org. Opens a browser to mint an API key and writes it to .env (asks for a personal or organization key).
   pull-org             Fetch Zodiac users and accounts, generate TypeScript types
   pull-contracts       Fetch contract ABIs, generate typed permissions kit. Needs no API key (--module <file> to export the types instead of augmenting the global AllowKit)
   pull                 Fetch Zodiac org and contracts ABI, generate SDK functions
