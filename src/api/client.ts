@@ -1,6 +1,6 @@
 import assert from 'assert'
-import { jsonStringify } from './jsonStringify'
 import { handleApiError } from './handleApiError'
+import { jsonStringify } from './jsonStringify'
 
 const DEFAULT_API_URL = 'https://app.zodiac.eco/api/v1'
 

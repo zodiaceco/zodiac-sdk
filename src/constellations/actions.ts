@@ -1,7 +1,6 @@
 import type { Address, ChainId } from '@zodiaceco/api-types'
 import type { NodeRef } from './constellation'
 import type { DeFiKitParams } from './defiKit.generated'
-import { recipientChains } from './permissionEntries'
 import type {
   AllowanceKey,
   ConstellationPermission,
@@ -12,10 +11,11 @@ import type {
   SwapEntry,
   TransferEntry,
 } from './permissionEntries'
+import { recipientChains } from './permissionEntries'
 import type { AllowanceSpec } from './types'
 
-export type { PermissionEntry, PermissionTarget }
 export type { Permissions } from './permissionEntries'
+export type { PermissionEntry, PermissionTarget }
 
 /**
  * Allows signing CoW orders selling any of `sell` for any of `buy`. The

@@ -1,8 +1,8 @@
-import { describe, it, expect, mock } from 'bun:test'
+import { describe, expect, it, mock } from 'bun:test'
 import { c, encodeKey, Operator, ParameterType } from 'zodiac-roles-sdk'
 import { ApiRequestError } from '../api'
-import { check, ConstellationRejectedError, push, specify } from '../push'
 import { constellation } from '../constellation'
+import { check, ConstellationRejectedError, push, specify } from '../push'
 import * as codegen from './codegen.mock'
 import * as treasury_ops from './policyRole.mock'
 

@@ -1,15 +1,15 @@
-import { Interface, FunctionFragment, isError, type InterfaceAbi } from 'ethers'
-import {
-  c,
-  coercePermission,
-  encodeKey,
-  ParameterType,
-  Operator,
-} from 'zodiac-roles-sdk'
+import { FunctionFragment, Interface, isError, type InterfaceAbi } from 'ethers'
 import type {
   Condition,
   FunctionPermission,
   TargetPermission,
+} from 'zodiac-roles-sdk'
+import {
+  c,
+  coercePermission,
+  encodeKey,
+  Operator,
+  ParameterType,
 } from 'zodiac-roles-sdk'
 import { readAbi, walkContracts, type ContractNode } from './abi'
 import { EVERYTHING, type Options } from './types'

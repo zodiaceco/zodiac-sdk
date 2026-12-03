@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { walkContracts, readAbi, type ContractNode } from './abi'
+import { readAbi, walkContracts, type ContractNode } from './abi'
 import type { Abi, AbiFragment } from './fetch'
 
 // Emits named tuple elements per ABI input — this is the reason we don't rely

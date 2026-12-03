@@ -1,4 +1,3 @@
-/// <reference path="../zodiac-os-codegen.d.ts" />
 import fs from 'node:fs'
 import path from 'node:path'
 import { findProjectRoot, resolveAbisDir, resolveZodiacDir } from '../paths'

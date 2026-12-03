@@ -1,12 +1,6 @@
 import type {
-  ApplyConstellationPayload,
-  ApplyConstellationResult,
-  ResolveConstellationPayload,
-  ResolveConstellationResult,
-  ApiError as ApiErrorResponse,
   ApiErrorIssue,
-  ListAccountsResult,
-  ListUsersResult,
+  ApiError as ApiErrorResponse,
 } from '@zodiaceco/api-types'
 import { jsonStringify } from './jsonStringify'
 

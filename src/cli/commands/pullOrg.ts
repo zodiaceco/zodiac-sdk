@@ -3,12 +3,12 @@ import type {
   ChainId,
   ResolveConstellationPayload,
 } from '@zodiaceco/api-types'
-import type { ResolvedConfig } from '../config'
 import { getAddress } from 'ethers'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { resolveZodiacDir } from '../../paths'
 import { ConstellationApiClient, OrganizationApiClient } from '../../api'
+import { resolveZodiacDir } from '../../paths'
+import type { ResolvedConfig } from '../config'
 
 /**
  * Writes `value` as source: as a JavaScript expression, or as the type

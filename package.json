@@ -48,7 +48,7 @@
   "scripts": {
     "clean": "rimraf dist",
     "prebuild": "bun clean",
-    "build": "tsdown && cp src/zodiac-os-codegen.d.ts dist/ && printf '/// <reference path=\"./zodiac-os-codegen.d.ts\" />\\n' | cat - dist/index.d.mts > dist/index.d.mts.tmp && mv dist/index.d.mts.tmp dist/index.d.mts",
+    "build": "tsdown && cp src/zodiac.d.ts dist/ && printf '/// <reference path=\"./zodiac.d.ts\" />\\n' | cat - dist/index.d.mts > dist/index.d.mts.tmp && mv dist/index.d.mts.tmp dist/index.d.mts",
     "prepublishOnly": "bun run build",
     "check:format": "prettier --list-different .",
     "check:types": "tsc -p tsconfig.json",
@@ -74,6 +74,7 @@
     "defi-kit": "^2.27.3",
     "ethers": "^6.13.0",
     "prettier": "^3.6.2",
+    "prettier-plugin-organize-imports": "^4.3.0",
     "rimraf": "^6.1.0",
     "ts-morph": "^27.0.2",
     "tsdown": "~0.21.9",

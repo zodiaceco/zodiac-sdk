@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { readFile } from 'node:fs/promises'
 import type { allow } from 'defi-kit/eth'
+import { readFile } from 'node:fs/promises'
 import { generate, outputPath } from '../../scripts/generate-defikit-types'
 import { defikit } from '../actions'
 import type { DeFiKitParams } from '../defiKit.generated'

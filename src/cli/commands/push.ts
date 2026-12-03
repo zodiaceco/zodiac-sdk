@@ -1,8 +1,13 @@
-import { dirname, resolve } from 'node:path'
 import { config as loadDotenv } from 'dotenv'
+import { dirname, resolve } from 'node:path'
 import open from 'open'
 import { recordContracts } from '../../allow/project'
-import { check, ConstellationRejectedError, push, specify } from '../../push'
+import {
+  check,
+  ConstellationRejectedError,
+  push,
+  specify,
+} from '../../constellations'
 import { loadConfig, loadProjectConfig } from '../config'
 import { loadModule } from '../loadModule'
 import { findSource } from '../source'

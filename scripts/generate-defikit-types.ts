@@ -10,13 +10,13 @@
 // Run `bun run generate:defikit` after updating defi-kit. A test fails while
 // the committed file is behind the installed defi-kit.
 
-import { Project, ts, type Type } from 'ts-morph'
-import { format, resolveConfig } from 'prettier'
-import { fileURLToPath } from 'node:url'
 import { readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { format, resolveConfig } from 'prettier'
+import { Project, ts, type Type } from 'ts-morph'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-export const outputPath = `${root}src/defiKit.generated.ts`
+export const outputPath = `${root}src/constellations/defiKit.generated.ts`
 
 /** Unions this long or longer that occur more than once get an alias. */
 const MIN_HOISTED_LENGTH = 200
