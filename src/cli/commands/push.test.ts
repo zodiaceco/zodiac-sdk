@@ -4,13 +4,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ApiRequestError } from '../../api'
-import { ConstellationRejectedError } from '../../push'
+import { ConstellationRejectedError } from '../../constellations'
 
 const mockPush = mock()
 const mockSpecify = mock()
 const mockCheck = mock()
 
-mock.module('../../push', () => ({
+mock.module('../../constellations/commands', () => ({
   ConstellationRejectedError,
   check: mockCheck,
   push: mockPush,

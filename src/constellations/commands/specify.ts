@@ -4,7 +4,7 @@ import { groupNodes } from './groupNodes'
 import { nodeToSpec } from './nodeToSpec'
 
 /** A constellation as `push()` applies it, for {@link specify}. */
-export type ConstellationSpecification = {
+type ConstellationSpecification = {
   workspaceId: string
 } & ApplyConstellationPayload
 

@@ -3,7 +3,7 @@ import { defineConfig } from 'tsdown'
 export default defineConfig({
   entry: {
     index: './src/index.ts',
-    actions: './src/constellations/actions.ts',
+    actions: './src/constellations/actions/index.ts',
     cli: './src/cli/index.ts',
     'cli/config': './src/cli/config.ts',
     'cli/push': './src/cli/commands/push.ts',

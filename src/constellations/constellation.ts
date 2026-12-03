@@ -2,7 +2,7 @@ import type { Address, ChainId } from '@zodiaceco/api-types'
 import { UUID } from 'crypto'
 import { createRequire } from 'module'
 import { resolveZodiacDir } from '../paths'
-import type { PermissionEntry } from './actions'
+import { PermissionEntry } from './permissionEntries'
 import type { AllowanceSpec } from './types'
 
 /**
