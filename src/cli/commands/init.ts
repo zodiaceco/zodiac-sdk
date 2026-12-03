@@ -8,6 +8,7 @@ import {
 import { basename, join, resolve } from 'node:path'
 import open from 'open'
 import { ensureConfigStub } from '../config'
+import { type Html, html } from '../html'
 import { findProjectRoot } from '../projectRoot'
 
 const DEFAULT_APP_URL = 'https://app.zodiac.eco'
@@ -173,38 +174,41 @@ const startCallbackServer = async ({
       // A stray request — could be a stale browser tab, a malicious
       // local process, etc. Silently 403 and keep waiting for the right
       // one. Don't reject the CLI promise.
-      respondHtml(
+      respondPage(
         res,
         403,
-        renderHtml(
-          'Mismatched state',
-          `<p>This callback didn't match the running <code>zodiac init</code> session. You can close this tab.</p>`
-        )
+        'Mismatched state',
+        html`<p>
+          This callback didn't match the running
+          <code>zodiac init</code> session. You can close this tab.
+        </p>`
       )
       return
     }
 
     if (typeof code !== 'string' || code.length === 0) {
-      respondHtml(
+      respondPage(
         res,
         400,
-        renderHtml(
-          'Missing code',
-          `<p>The callback URL didn't include an auth <code>code</code>. Please re-run <code>zodiac init</code>.</p>`
-        )
+        'Missing code',
+        html`<p>
+          The callback URL didn't include an auth <code>code</code>. Please
+          re-run <code>zodiac init</code>.
+        </p>`
       )
       return
     }
 
     // A reload of the callback tab: the first code is already being used.
     if (received) {
-      respondHtml(
+      respondPage(
         res,
         409,
-        renderHtml(
-          'Already received',
-          `<p>The CLI already received an auth code for this session. Check your terminal for the result.</p>`
-        )
+        'Already received',
+        html`<p>
+          The CLI already received an auth code for this session. Check your
+          terminal for the result.
+        </p>`
       )
       return
     }
@@ -214,27 +218,26 @@ const startCallbackServer = async ({
       code,
       reply: (error) => {
         if (error == null) {
-          respondHtml(
+          respondPage(
             res,
             200,
-            renderHtml(
-              'Authorized',
-              `<p>Your CLI now has its API key. You can close this tab and return to your terminal.</p>
-               <p><a href="${escapeHtml(appUrl)}">Back to Zodiac</a></p>`
-            )
+            'Authorized',
+            html`<p>
+                Your CLI now has its API key. You can close this tab and return
+                to your terminal.
+              </p>
+              <p><a href="${appUrl}">Back to Zodiac</a></p>`
           )
           return
         }
 
-        respondHtml(
+        respondPage(
           res,
           500,
-          renderHtml(
-            'Authorization failed',
-            `<p>The CLI could not get its API key:</p>
-             <p><code>${escapeHtml(error.message)}</code></p>
-             <p>Please re-run <code>zodiac init</code>.</p>`
-          )
+          'Authorization failed',
+          html`<p>The CLI could not get its API key:</p>
+            <p><code>${error.message}</code></p>
+            <p>Please re-run <code>zodiac init</code>.</p>`
         )
       },
     })
@@ -267,7 +270,12 @@ const startCallbackServer = async ({
   return { port, waitForCode, close }
 }
 
-const respondHtml = (res: ServerResponse, status: number, body: string) => {
+const respondPage = (
+  res: ServerResponse,
+  status: number,
+  title: string,
+  body: Html
+) => {
   // Force the connection to close after the response so the browser
   // doesn't keep waiting on a keep-alive socket once the CLI exits.
   // Resolve only after 'finish' (response handed to the OS) so the
@@ -275,36 +283,48 @@ const respondHtml = (res: ServerResponse, status: number, body: string) => {
   res.setHeader('Connection', 'close')
   res.setHeader('content-type', 'text/html; charset=utf-8')
   res.statusCode = status
-  res.end(body)
+  res.end(page(title, body).toString())
 }
 
-const renderHtml = (title: string, bodyHtml: string) => `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${escapeHtml(title)} — Zodiac CLI</title>
-    <style>
-      body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; color: #1f2937; }
-      h1 { font-weight: 300; font-size: 1.75rem; margin-bottom: 1rem; }
-      code { background: #f3f4f6; padding: 0.125rem 0.375rem; border-radius: 0.25rem; }
-      a { color: #1d4ed8; }
-    </style>
-  </head>
-  <body>
-    <h1>${escapeHtml(title)}</h1>
-    ${bodyHtml}
-  </body>
-</html>
-`
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+const page = (title: string, body: Html) =>
+  html`<!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>${title} — Zodiac CLI</title>
+        <style>
+          body {
+            font:
+              16px/1.5 -apple-system,
+              BlinkMacSystemFont,
+              'Segoe UI',
+              sans-serif;
+            max-width: 32rem;
+            margin: 4rem auto;
+            padding: 0 1rem;
+            color: #1f2937;
+          }
+          h1 {
+            font-weight: 300;
+            font-size: 1.75rem;
+            margin-bottom: 1rem;
+          }
+          code {
+            background: #f3f4f6;
+            padding: 0.125rem 0.375rem;
+            border-radius: 0.25rem;
+          }
+          a {
+            color: #1d4ed8;
+          }
+        </style>
+      </head>
+      <body>
+        <h1>${title}</h1>
+        ${body}
+      </body>
+    </html> `
 
 const writeEnv = (
   envPath: string,
