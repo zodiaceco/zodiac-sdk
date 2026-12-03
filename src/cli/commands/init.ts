@@ -1,3 +1,4 @@
+import * as prompts from '@clack/prompts'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import {
@@ -14,6 +15,16 @@ import { findProjectRoot } from '../projectRoot'
 const DEFAULT_APP_URL = 'https://app.zodiac.eco'
 const CALLBACK_TIMEOUT_MS = 5 * 60 * 1000 // 5 minutes
 
+/**
+ * Who the minted key belongs to. A personal key acts as the user who approved
+ * it and stops working when they leave the org; an organization key attributes
+ * no user, outlives its creator, and only an org admin can mint one.
+ */
+enum ApiKeyScope {
+  Personal = 'personal',
+  Organization = 'organization',
+}
+
 type InitOptions = {
   rootDir?: string
   /** Override the Zodiac app base URL (defaults to ZODIAC_APP_URL env or app.zodiac.eco). */
@@ -27,6 +38,7 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
     process.env.ZODIAC_APP_URL ??
     DEFAULT_APP_URL
   ).replace(/\/$/, '')
+  const scope = await chooseScope()
 
   const label = basename(resolve(rootDir)) || 'zodiac-cli'
 
@@ -48,14 +60,17 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
   })
 
   const callbackUrl = `http://127.0.0.1:${port}/callback`
-  const authUrl = new URL('/cli-auth', appUrl)
+  const authUrl = new URL(
+    scope === ApiKeyScope.Organization ? '/cli/admin/auth' : '/cli/auth',
+    appUrl
+  )
   authUrl.searchParams.set('callback', callbackUrl)
   authUrl.searchParams.set('state', state)
   authUrl.searchParams.set('code_challenge', codeChallenge)
   authUrl.searchParams.set('label', label)
 
   console.log(
-    `Opening ${authUrl} in your browser. Approve the request to receive an API key.`
+    `Opening ${authUrl} in your browser. Approve the request to receive ${scope === ApiKeyScope.Organization ? 'an organization' : 'a personal'} API key.`
   )
   await open(authUrl.toString())
 
@@ -70,7 +85,7 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
     // tells what happened instead of claiming success up front.
     try {
       apiKey = await exchangeCodeForKey(appUrl, code, codeVerifier)
-      writeEnv(envPath, appUrl, {
+      writeEnv(envPath, appUrl, scope, {
         ZODIAC_API_KEY: apiKey,
         ZODIAC_API_URL: apiUrl,
       })
@@ -97,12 +112,41 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
   return apiKey
 }
 
+const chooseScope = async (): Promise<ApiKeyScope> => {
+  // Without a terminal to answer in — CI, a pipe — take the default.
+  if (process.stdin.isTTY !== true) return ApiKeyScope.Personal
+
+  const scope = await prompts.select<ApiKeyScope>({
+    message: 'Which kind of API key should this directory use?',
+    initialValue: ApiKeyScope.Personal,
+    options: [
+      {
+        value: ApiKeyScope.Personal,
+        label: 'Personal',
+        hint: 'acts as you, stops working when you leave the org',
+      },
+      {
+        value: ApiKeyScope.Organization,
+        label: 'Organization',
+        hint: 'attributes no user, outlives your membership — org admins only',
+      },
+    ],
+  })
+
+  if (prompts.isCancel(scope)) {
+    prompts.cancel('Cancelled.')
+    throw new Error('Authorization cancelled.')
+  }
+
+  return scope
+}
+
 const exchangeCodeForKey = async (
   appUrl: string,
   code: string,
   codeVerifier: string
 ): Promise<string> => {
-  const response = await fetch(`${appUrl}/cli-auth/exchange`, {
+  const response = await fetch(`${appUrl}/cli/auth/exchange`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, code_verifier: codeVerifier }),
@@ -329,11 +373,12 @@ const page = (title: string, body: Html) =>
 const writeEnv = (
   envPath: string,
   appUrl: string,
+  scope: ApiKeyScope,
   vars: Record<string, string>
 ): void => {
   let contents = existsSync(envPath) ? readFileSync(envPath, 'utf8') : ''
 
-  contents = upsertEnvHeader(contents, appUrl)
+  contents = upsertEnvHeader(contents, appUrl, scope)
 
   for (const [key, value] of Object.entries(vars)) {
     contents = upsertEnvLine(contents, key, value)
@@ -342,19 +387,24 @@ const writeEnv = (
   writeFileSync(envPath, contents, 'utf8')
 }
 
-// Point at the app the key was minted in, so `--app-url` users revoke it there.
-const envHeader = (appUrl: string) =>
+// Point at the app the key was minted in, so `--app-url` users revoke it there,
+// and at the page that lists keys of its scope: org keys are managed by admins.
+const envHeader = (appUrl: string, scope: ApiKeyScope) =>
   `# Written by \`zodiac init\`. Never commit this file.\n` +
-  `# Revoke keys at ${appUrl}/profile/api-keys\n`
+  `# Revoke keys at ${appUrl}${scope === ApiKeyScope.Organization ? '/admin/api-keys' : '/profile/api-keys'}\n`
 
 const ENV_HEADER_PATTERN =
   /^# Written by `zodiac init`\. Never commit this file\.\r?\n# Revoke keys at .*(?:\r?\n|$)/m
 
 // Re-runs refresh the header where it already is rather than stacking another.
-const upsertEnvHeader = (contents: string, appUrl: string): string =>
+const upsertEnvHeader = (
+  contents: string,
+  appUrl: string,
+  scope: ApiKeyScope
+): string =>
   ENV_HEADER_PATTERN.test(contents)
-    ? contents.replace(ENV_HEADER_PATTERN, () => envHeader(appUrl))
-    : `${envHeader(appUrl)}${contents}`
+    ? contents.replace(ENV_HEADER_PATTERN, () => envHeader(appUrl, scope))
+    : `${envHeader(appUrl, scope)}${contents}`
 
 const upsertEnvLine = (
   contents: string,

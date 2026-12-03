@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const APP_URL = 'https://app.example.test'
-const EXCHANGE_URL = `${APP_URL}/cli-auth/exchange`
+const EXCHANGE_URL = `${APP_URL}/cli/auth/exchange`
 
 // Capture the URL `open` is called with so we can drive the callback ourselves.
 let capturedUrl: string | null = null
@@ -22,6 +22,21 @@ mock.module('open', () => ({
   },
 }))
 
+// What the scope question answers, and whether it was asked at all.
+const CANCEL = Symbol('cancel')
+let selectAnswer: string | symbol = 'personal'
+let selectCalls = 0
+mock.module('@clack/prompts', () => ({
+  select: () => {
+    selectCalls++
+    return Promise.resolve(selectAnswer)
+  },
+  isCancel: (value: unknown) => value === CANCEL,
+  cancel: () => {},
+}))
+
+const originalIsTTY = process.stdin.isTTY
+
 const tmpDir = join(tmpdir(), `zodiac-init-test-${Date.now()}-${process.pid}`)
 
 const originalFetch = globalThis.fetch
@@ -30,6 +45,9 @@ afterEach(() => {
   rmSync(tmpDir, { recursive: true, force: true })
   capturedUrl = null
   globalThis.fetch = originalFetch
+  selectAnswer = 'personal'
+  selectCalls = 0
+  process.stdin.isTTY = originalIsTTY
 })
 
 type ExchangeStub = (body: { code: string; code_verifier: string }) => {
@@ -68,7 +86,7 @@ const challengeFor = (verifier: string) =>
   createHash('sha256').update(verifier).digest('base64url')
 
 describe('init', () => {
-  it('opens cli-auth, exchanges the auth code for the API key, and writes .env', async () => {
+  it('opens /cli/auth, exchanges the auth code for the API key, and writes .env', async () => {
     mkdirSync(tmpDir, { recursive: true })
 
     let receivedExchange: { code: string; code_verifier: string } | null = null
@@ -258,6 +276,64 @@ describe('init', () => {
     expect(readFileSync(join(tmpDir, '.env'), 'utf8')).toBe(
       `# my notes\nOTHER_VAR=foo\n${ENV_HEADER}ZODIAC_API_KEY=zodiac_new\nZODIAC_API_URL=${APP_URL}/api/v1\n`
     )
+  })
+
+  it('asks for a personal key without asking when there is no terminal', async () => {
+    mkdirSync(tmpDir, { recursive: true })
+    process.stdin.isTTY = false
+
+    stubExchange(() => ({ status: 200, body: { key: 'zodiac_personal' } }))
+
+    const { init } = await import('./init')
+    const initPromise = init({ rootDir: tmpDir, appUrl: APP_URL })
+
+    const { callbackUrl, state } = await waitForCapturedUrl()
+    expect(new URL(capturedUrl!).pathname).toBe('/cli/auth')
+
+    await fetch(`${callbackUrl}?code=ok&state=${state}`)
+    await initPromise
+
+    expect(
+      readFileSync(join(tmpDir, '.env'), 'utf8').startsWith(ENV_HEADER)
+    ).toBe(true)
+    expect(selectCalls).toBe(0)
+  })
+
+  it('stops before opening the browser when the question is cancelled', async () => {
+    mkdirSync(tmpDir, { recursive: true })
+    process.stdin.isTTY = true
+    selectAnswer = CANCEL
+
+    const { init } = await import('./init')
+
+    await expect(init({ rootDir: tmpDir, appUrl: APP_URL })).rejects.toThrow(
+      'Authorization cancelled.'
+    )
+    expect(capturedUrl).toBeNull()
+  })
+
+  it('asks at the terminal which kind of key to mint, and points org keys at the admin page', async () => {
+    mkdirSync(tmpDir, { recursive: true })
+    process.stdin.isTTY = true
+    selectAnswer = 'organization'
+
+    stubExchange(() => ({ status: 200, body: { key: 'zodiac_org' } }))
+
+    const { init } = await import('./init')
+    const initPromise = init({ rootDir: tmpDir, appUrl: APP_URL })
+
+    const { callbackUrl, state } = await waitForCapturedUrl()
+    expect(new URL(capturedUrl!).pathname).toBe('/cli/admin/auth')
+
+    await fetch(`${callbackUrl}?code=ok&state=${state}`)
+    await initPromise
+
+    expect(readFileSync(join(tmpDir, '.env'), 'utf8')).toBe(
+      `# Written by \`zodiac init\`. Never commit this file.\n` +
+        `# Revoke keys at ${APP_URL}/admin/api-keys\n` +
+        `ZODIAC_API_KEY=zodiac_org\nZODIAC_API_URL=${APP_URL}/api/v1\n`
+    )
+    expect(selectCalls).toBe(1)
   })
 
   it('sends a SHA-256 PKCE challenge in the auth URL', async () => {
