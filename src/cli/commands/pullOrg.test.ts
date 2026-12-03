@@ -1,8 +1,8 @@
-import { describe, it, expect, mock, afterEach } from 'bun:test'
-import { readFileSync, rmSync, mkdirSync, writeFileSync } from 'fs'
+import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { getAddress } from 'ethers'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { getAddress } from 'ethers'
 import ts from 'typescript'
 
 const mockUsers = [
@@ -118,13 +118,16 @@ const mockResolvedOwner = {
 }
 
 mock.module('../../api', () => ({
-  ApiClient: class {
+  OrganizationApiClient: class {
     listUsers() {
       return Promise.resolve(mockUsers)
     }
     listAccounts() {
       return Promise.resolve(mockAccounts)
     }
+  },
+
+  ConstellationApiClient: class {
     resolveConstellation(
       _workspaceId: string,
       payload: {

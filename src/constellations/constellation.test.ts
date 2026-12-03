@@ -1,9 +1,9 @@
-import { describe, it, expect } from 'bun:test'
+import * as codegen from '@/test/codegen.mock'
+import { describe, expect, it } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { constellation } from '../constellation'
-import * as codegen from './codegen.mock'
+import { constellation } from './constellation'
 
 describe('constellation API', () => {
   describe('initialization', () => {

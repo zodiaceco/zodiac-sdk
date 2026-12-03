@@ -1,13 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ProjectConfig } from '../config'
-import { resolveAbisDir } from '../config'
-import { resolveZodiacDir } from '../../paths'
 import { abiFilePath, walkContracts, writeAbi } from '../../allow/abi'
+import { generateAllowTypes, writeGenerated } from '../../allow/codegen'
 import { fetchAbi } from '../../allow/fetch'
 import { chainIdFor } from '../../allow/networks'
-import { generateAllowTypes, writeGenerated } from '../../allow/codegen'
 import { recordContracts } from '../../allow/project'
+import { resolveZodiacDir } from '../../paths'
+import type { ProjectConfig } from '../config'
+import { resolveAbisDir } from '../config'
 
 type Status = 'ok' | 'fetched' | 'missing'
 

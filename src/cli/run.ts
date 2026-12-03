@@ -3,10 +3,10 @@ import { config as loadDotenv } from 'dotenv'
 import { checkForUpdate, ownVersion } from './checkForUpdate'
 import { create } from './commands/create'
 import { init } from './commands/init'
-import { loadConfig, loadProjectConfig } from './config'
-import { pullOrg } from './commands/pullOrg'
 import { pullContracts } from './commands/pullContracts'
+import { pullOrg } from './commands/pullOrg'
 import { pushEntrypoint } from './commands/push'
+import { loadConfig, loadProjectConfig } from './config'
 
 // Load `.env` from the current working directory before reading any env vars.
 loadDotenv({ quiet: true })

@@ -1,10 +1,9 @@
-/// <reference path="./zodiac-os-codegen.d.ts" />
 import type { Address, ChainId } from '@zodiaceco/api-types'
-import type { PermissionEntry } from './actions'
-import type { AllowanceSpec } from './types'
-import { createRequire } from 'module'
-import { resolveZodiacDir } from './paths'
 import { UUID } from 'crypto'
+import { createRequire } from 'module'
+import { resolveZodiacDir } from '../paths'
+import { PermissionEntry } from './permissionEntries'
+import type { AllowanceSpec } from './types'
 
 /**
  * A role definition keyed by role name. Entries describe what the role may do —

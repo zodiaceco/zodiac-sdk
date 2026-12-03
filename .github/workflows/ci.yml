@@ -18,6 +18,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check formatting
         run: bun check:format
+      - name: Check types
+        run: bun run check:types
       - name: Build package
         run: bun run build
       - name: Install dependencies of @zodiaceco/create

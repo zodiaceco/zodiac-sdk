@@ -1,0 +1,223 @@
+import { invariant } from '@epic-web/invariant'
+import { ApplyConstellationPayload, ChainId } from '@zodiaceco/api-types'
+import { coercePermission } from 'zodiac-roles-sdk'
+import { ConstellationNodeInternal, RoleDef } from '../constellation'
+import {
+  assertRecipientChains,
+  ConstellationPermission,
+  isDeFiKitEntry,
+  PermissionEntry,
+  toAnnotation,
+} from '../permissionEntries'
+import { isConstellationNode, labelKey, RefsIndex } from './groupNodes'
+
+/**
+ * What situates a node rather than configures it: which account it is, and how
+ * the workspace holds it. Always sent, even for a reference that declares
+ * nothing — none of it reaches the onchain diff, and leaving it out would lose
+ * the label and the vault the node belongs to.
+ *
+ * `address` above all. It is what the pull resolved the label to, and the only
+ * thing that says which account this is: a node without one is a creation, and
+ * its address is derived from whoever deploys. Drop it and a second deployer
+ * provisions a duplicate under the same label rather than reconfiguring the
+ * account that is already there.
+ */
+const IDENTITY_FIELDS = new Set(['type', 'chain', 'address', 'label', 'vault'])
+
+export function nodeToSpec(
+  node: ConstellationNodeInternal,
+  refs: RefsIndex
+): ApplyConstellationPayload['specification'][number] {
+  const { id, _constellation, _declared, ...rest } = node as Record<string, any>
+  // A node built by hand rather than through an accessor says nothing about
+  // what it declares, so there is nothing to go on and everything travels.
+  const declared = Array.isArray(_declared) ? new Set<string>(_declared) : null
+  const spec: Record<string, any> = {}
+
+  for (const [key, value] of Object.entries(rest)) {
+    // A referenced node carries the state `pull` read from chain. Sending it
+    // back would declare it: an owner added since the pull would be removed
+    // again by the deployment, without anyone having written that down. So
+    // state travels only when this node actually declares it.
+    if (declared != null && !IDENTITY_FIELDS.has(key) && !declared.has(key)) {
+      continue
+    }
+
+    if (node.type === 'ROLES' && key === 'roles' && value != null) {
+      spec.roles = describeRoles(
+        value as Record<string, RoleDef | null>,
+        node.chain,
+        refs
+      )
+      continue
+    }
+    spec[key] = resolveRefs(value, refs)
+  }
+
+  spec.ref = refs.byIdentity.get(node)
+  invariant(spec.ref != null, 'ref not found')
+
+  return stringifyBigints(
+    spec
+  ) as ApplyConstellationPayload['specification'][number]
+}
+
+/**
+ * Entries travel to the API as they were written — parameters and labels — and
+ * are compiled when the constellation is deployed. Two kinds are rendered
+ * here. A DeFi Kit entry becomes the annotation uri that names the chain it
+ * was written for; the permissions behind it are fetched from that uri at
+ * deploy. A hand-written permission is settled into what JSON can carry.
+ */
+function describeRoles(
+  roles: Record<string, RoleDef | null>,
+  chain: ChainId,
+  refs: RefsIndex
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(roles).map(([key, def]) => {
+      if (def == null) {
+        return [key, null] as const
+      }
+
+      return [
+        key,
+        {
+          key,
+          members: resolveRefs(def.members, refs),
+          ...(def.policy != null && { policy: def.policy }),
+          ...(def.description != null && { description: def.description }),
+          permissions: def.permissions.map((entry) => {
+            assertRecipientChains(entry, chain)
+
+            return resolveRefs(describeEntry(entry, key, chain), refs)
+          }),
+        },
+      ] as const
+    })
+  )
+}
+
+function describeEntry(entry: PermissionEntry, role: string, chain: ChainId) {
+  if (isDeFiKitEntry(entry)) {
+    return { label: entry.label, annotation: toAnnotation(entry, chain) }
+  }
+
+  if ('permissions' in entry) {
+    return {
+      ...entry,
+      permissions: entry.permissions.map((permission) =>
+        settlePermission(permission, role)
+      ),
+    }
+  }
+
+  return 'targetAddress' in entry ? settlePermission(entry, role) : entry
+}
+
+const PERMISSION_KEYS = new Set([
+  'targetAddress',
+  'selector',
+  'signature',
+  'condition',
+  'send',
+  'delegatecall',
+])
+
+const PLACEHOLDER_TARGET = '0x0000000000000000000000000000000000000000'
+
+/**
+ * A permission as JSON can carry it. A condition may still be a function,
+ * which only this side can evaluate and which would be dropped on the way,
+ * leaving the function it scopes open to any parameters. A signature becomes
+ * the selector it names, so one that names nothing fails here rather than at
+ * the API.
+ *
+ * A key no permission has is refused for the same reason a dropped condition
+ * is: `conditon` would vanish and take the scoping with it.
+ */
+function settlePermission(permission: ConstellationPermission, role: string) {
+  const unknown = Object.keys(permission).find(
+    (key) => !PERMISSION_KEYS.has(key)
+  )
+
+  invariant(
+    unknown == null,
+    `A permission of role "${role}" has an unknown key "${unknown}"`
+  )
+  invariant(
+    !('selector' in permission && 'signature' in permission),
+    `A permission of role "${role}" names its function by both \`selector\` and \`signature\``
+  )
+
+  // The target may be a node, which is resolved to a reference afterwards and
+  // plays no part in what is settled here.
+  const { targetAddress, ...rest } = permission
+
+  try {
+    return {
+      ...coercePermission({ ...rest, targetAddress: PLACEHOLDER_TARGET }),
+      targetAddress,
+    }
+  } catch (error) {
+    if ('signature' in permission) {
+      throw new Error(
+        `A permission of role "${role}" names the function "${permission.signature}", which is not a function signature`,
+        { cause: error }
+      )
+    }
+
+    throw error
+  }
+}
+
+function resolveRefs(value: unknown, refs: RefsIndex): unknown {
+  if (isConstellationNode(value)) {
+    const ref = refs.byIdentity.get(value) ?? refs.byLabel.get(labelKey(value))
+    invariant(
+      ref != null,
+      `Node "${value.label}" is referenced but not included in the push() call. You might be missing an export statement.`
+    )
+    return `$${ref}`
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((v) => resolveRefs(v, refs))
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    const resolved: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      resolved[k] = resolveRefs(v, refs)
+    }
+    return resolved
+  }
+
+  // API expects lowercase addresses
+  if (typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value)) {
+    return value.toLowerCase()
+  }
+
+  return value
+}
+
+function stringifyBigints(value: unknown): unknown {
+  if (typeof value === 'bigint') {
+    return value.toString()
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(stringifyBigints)
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    const result: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      result[k] = stringifyBigints(v)
+    }
+    return result
+  }
+
+  return value
+}

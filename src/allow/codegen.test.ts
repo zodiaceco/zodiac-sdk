@@ -1,11 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { id } from 'ethers'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { id } from 'ethers'
 import { encodeKey, Operator } from 'zodiac-roles-sdk'
-import { generateAllowTypes } from '../allow/codegen'
-import { buildAllowKit } from '../allow/runtime'
+import { generateAllowTypes } from './codegen'
+import { buildAllowKit } from './runtime'
 
 const selector = (signature: string) => id(signature).slice(0, 10)
 

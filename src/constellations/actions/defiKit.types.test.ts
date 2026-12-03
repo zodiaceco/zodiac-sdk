@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test'
-import { readFile } from 'node:fs/promises'
 import type { allow } from 'defi-kit/eth'
-import { generate, outputPath } from '../../scripts/generate-defikit-types'
-import { defikit } from '../actions'
-import type { DeFiKitParams } from '../defiKit.generated'
+import { readFile } from 'node:fs/promises'
+import { generate, outputPath } from '../../../scripts/generate-defikit-types'
+import { defikit } from './defiKit'
+import type { DeFiKitParams } from './defiKit.generated'
 
 // `defikit()` is typed against a flattened copy of DeFi Kit's parameters, so
 // that DeFi Kit stays a devDependency. These checks keep the copy in step with

@@ -1,17 +1,14 @@
-import { describe, it, expect, mock } from 'bun:test'
+import * as codegen from '@/test/codegen.mock'
+import { mockApi } from '@/test/mockApi'
+import * as treasury_ops from '@/test/policyRole.mock'
+import { describe, expect, it, mock } from 'bun:test'
 import { c, encodeKey, Operator, ParameterType } from 'zodiac-roles-sdk'
-import { ApiRequestError } from '../api'
-import { check, ConstellationRejectedError, push, specify } from '../push'
+import { ApiRequestError } from '../../api'
+import { defikit, swap, transfer } from '../actions'
 import { constellation } from '../constellation'
-import * as codegen from './codegen.mock'
-import * as treasury_ops from './policyRole.mock'
-
-function mockApi() {
-  const mockApply = mock(() => Promise.resolve({ ok: true }))
-  const api = { applyConstellation: mockApply } as any
-  const lastPayload = () => (mockApply.mock.calls[0] as any)[1] as any
-  return { api, lastPayload }
-}
+import { ConstellationRejectedError } from './ConstellationRejectedError'
+import { push } from './push'
+import { specify } from './specify'
 
 describe('push', () => {
   function setup() {
@@ -1018,100 +1015,197 @@ describe('push', () => {
       )
     })
   })
-})
 
-describe('specify', () => {
-  it('answers what push would apply, per constellation', async () => {
-    const eth = constellation(
-      { workspace: 'GG', label: 'test', chain: 1 },
-      { codegen }
-    )
-    const nodes = { dao: eth.safe['GG DAO'] }
+  describe('Roles mod', () => {
+    const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+    const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'
 
-    const { api, lastPayload } = mockApi()
-    await push(nodes, { api })
+    function rolesWith(permissions: any[], chain: 1 | 100 = 1) {
+      const eth = constellation(
+        { workspace: 'GG', label: 'test', chain },
+        { codegen }
+      )
+      const safe = eth.safe['Ops Safe']({
+        nonce: 0n,
+        threshold: 1,
+        owners: [],
+      })
 
-    expect(specify(nodes)).toEqual([
-      { workspaceId: expect.any(String), ...lastPayload() },
-    ])
-  })
-})
+      return [
+        safe,
+        eth.roles['New Roles']({
+          nonce: 0n,
+          owner: safe,
+          target: safe,
+          avatar: safe,
+          roles: { treasury_ops: { members: [], permissions } },
+        }),
+      ]
+    }
 
-describe('check', () => {
-  const setup = () =>
-    constellation({ workspace: 'GG', label: 'test', chain: 1 }, { codegen })
+    const rolesSpec = (payload: any) =>
+      payload.specification[1].roles.treasury_ops
 
-  it('has Zodiac check what push would apply, without applying it', async () => {
-    const eth = setup()
-    const nodes = { dao: eth.safe['GG DAO'] }
-    const source = 'https://github.com/gnosisguild/treasury'
+    it('sends entries as written, with addresses lowercased', async () => {
+      const { api, lastPayload } = mockApi()
 
-    const { api: pushApi, lastPayload } = mockApi()
-    await push(nodes, { api: pushApi, source })
+      await push(
+        rolesWith([swap({ label: 'Swap', sell: [USDC], buy: [WETH] })]),
+        {
+          api,
+        }
+      )
 
-    const checkConstellation = mock(() => Promise.resolve({ ok: true }))
-    const applyConstellation = mock()
-    await check(nodes, {
-      api: { checkConstellation, applyConstellation } as any,
-      source,
+      expect(rolesSpec(lastPayload()).permissions).toEqual([
+        {
+          label: 'Swap',
+          action: {
+            type: 'swap',
+            sell: [USDC.toLowerCase()],
+            buy: [WETH.toLowerCase()],
+          },
+        },
+      ])
     })
 
-    expect(applyConstellation).not.toHaveBeenCalled()
-    expect(checkConstellation).toHaveBeenCalledWith(
-      expect.any(String),
-      lastPayload()
-    )
-  })
+    it('sends a recipient created in the same deployment as a reference', async () => {
+      const { api, lastPayload } = mockApi()
+      const eth = constellation(
+        { workspace: 'GG', label: 'test', chain: 1 },
+        { codegen }
+      )
+      const opsSafe = eth.safe['Ops Safe']({
+        nonce: 0n,
+        threshold: 1,
+        owners: [],
+      })
+      const dao = eth.safe['GG DAO']
 
-  it('reports what Zodiac refuses, naming each node by its ref', async () => {
-    const eth = setup()
-    const api = {
-      checkConstellation: mock(() =>
-        Promise.reject(
-          new ApiRequestError(
-            'Some roles of this constellation have permissions that cannot be deployed',
-            {
-              status: 400,
-              statusText: 'Bad Request',
-              details: {
-                issues: [
-                  {
-                    path: ['specification', 0, 'roles', 'ops'],
-                    message: 'not valid',
-                  },
+      await push(
+        {
+          opsSafe,
+          dao,
+          roles: eth.roles['New Roles']({
+            nonce: 0n,
+            target: dao,
+            roles: {
+              treasury_ops: {
+                members: [],
+                permissions: [
+                  transfer({
+                    label: 'Rebalance',
+                    tokens: [USDC],
+                    to: [opsSafe, dao],
+                  }),
                 ],
               },
-            }
-          )
+            },
+          }),
+        },
+        { api }
+      )
+
+      expect(
+        lastPayload().specification[2].roles.treasury_ops.permissions[0].action
+          .to
+      ).toEqual(['$opsSafe', '0xcccc00000000000000000000000000000000cccc'])
+    })
+
+    it('sends an uninvoked accessor named as a recipient as a reference', async () => {
+      const { api, lastPayload } = mockApi()
+      const eth = constellation(
+        { workspace: 'GG', label: 'test', chain: 1 },
+        { codegen }
+      )
+      const dao = eth.safe['GG DAO']
+
+      await push(
+        {
+          dao,
+          roles: eth.roles['New Roles']({
+            nonce: 0n,
+            target: dao,
+            roles: {
+              treasury_ops: {
+                members: [],
+                permissions: [
+                  transfer({
+                    label: 'Rebalance',
+                    tokens: [USDC],
+                    to: [eth.safe['Ops Safe']],
+                  }),
+                ],
+              },
+            },
+          }),
+          opsSafe: eth.safe['Ops Safe']({
+            nonce: 0n,
+            threshold: 1,
+            owners: [],
+          }),
+        },
+        { api }
+      )
+
+      expect(
+        lastPayload().specification[1].roles.treasury_ops.permissions[0].action
+          .to
+      ).toEqual(['$opsSafe'])
+    })
+
+    it('renders a DeFi Kit entry into the annotation for the role"s chain', async () => {
+      const { api, lastPayload } = mockApi()
+
+      await push(
+        rolesWith([
+          defikit.aave_v3.deposit({
+            label: 'Aave deposits',
+            market: 'Core',
+            targets: ['WETH', 'USDC'],
+          }),
+        ]),
+        { api }
+      )
+
+      expect(rolesSpec(lastPayload()).permissions).toEqual([
+        {
+          label: 'Aave deposits',
+          annotation: {
+            uri: 'https://kit.kpk.io/api/v1/permissions/eth/aave_v3/deposit?market=Core&targets=WETH&targets=USDC',
+            schema: 'https://kit.kpk.io/api/v1/openapi.json',
+          },
+        },
+      ])
+    })
+
+    it('addresses the chain the constellation is on', async () => {
+      const { api, lastPayload } = mockApi()
+
+      await push(
+        rolesWith(
+          [defikit.aave_v3.stake({ label: 'Aave staking', targets: ['AAVE'] })],
+          100
+        ),
+        { api }
+      )
+
+      expect(rolesSpec(lastPayload()).permissions[0].annotation.uri).toContain(
+        '/permissions/gno/aave_v3/stake'
+      )
+    })
+
+    it('refuses a DeFi Kit entry on a chain DeFi Kit does not serve', async () => {
+      const { api } = mockApi()
+
+      expect(() =>
+        push(
+          rolesWith(
+            [defikit.aave_v3.stake({ label: 'x', targets: [] })],
+            137 as any
+          ),
+          { api }
         )
-      ),
-    } as any
-
-    const error = await check({ dao: eth.safe['GG DAO'] }, { api }).catch(
-      (error: unknown) => error
-    )
-
-    expect(error).toBeInstanceOf(ConstellationRejectedError)
-    expect((error as ConstellationRejectedError).issues).toEqual([
-      { path: 'dao ("GG DAO") › roles › ops', message: 'not valid' },
-    ])
-  })
-
-  it('passes on failures that are not refusals', async () => {
-    const eth = setup()
-    const api = {
-      checkConstellation: mock(() =>
-        Promise.reject(
-          new ApiRequestError('Internal Server Error', {
-            status: 500,
-            statusText: 'Internal Server Error',
-          })
-        )
-      ),
-    } as any
-
-    await expect(
-      check({ dao: eth.safe['GG DAO'] }, { api })
-    ).rejects.toBeInstanceOf(ApiRequestError)
+      ).toThrow('DeFi Kit does not serve chain "137"')
+    })
   })
 })
