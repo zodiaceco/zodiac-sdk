@@ -21,7 +21,7 @@ tarball=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 update=${3:-}
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-snapshot=$root/test/constellation-template.specification.json
+snapshot=$root/scripts/fixtures/constellation-template.specification.json
 
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
