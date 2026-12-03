@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -167,11 +173,19 @@ describe('init', () => {
     initPromise.catch(() => {})
 
     const { callbackUrl, state } = await waitForCapturedUrl()
-    await fetch(`${callbackUrl}?code=stale&state=${state}`)
+    const response = await fetch(`${callbackUrl}?code=stale&state=${state}`)
+
+    // The browser hears about the failure too, instead of a success page.
+    expect(response.status).toBe(500)
+    const page = await response.text()
+    expect(page).toContain('Authorization failed')
+    expect(page).toContain('invalid or expired code')
+    expect(page).not.toContain('Your CLI now has its API key')
 
     await expect(initPromise).rejects.toThrow(
       /Failed to exchange auth code \(400\).*invalid or expired code/
     )
+    expect(existsSync(join(tmpDir, '.env'))).toBe(false)
   })
 
   it('rejects an exchange response that is missing a valid key', async () => {

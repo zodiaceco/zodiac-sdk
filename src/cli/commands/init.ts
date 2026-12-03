@@ -58,18 +58,29 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
   )
   await open(authUrl.toString())
 
-  let code: string
+  const envPath = join(rootDir, '.env')
+  const apiUrl = `${appUrl}/api/v1`
+
+  let apiKey: string
   try {
-    code = await waitForCode(CALLBACK_TIMEOUT_MS)
+    const { code, reply } = await waitForCode(CALLBACK_TIMEOUT_MS)
+
+    // The browser waits on the callback until the key is saved, so its page
+    // tells what happened instead of claiming success up front.
+    try {
+      apiKey = await exchangeCodeForKey(appUrl, code, codeVerifier)
+      writeEnv(envPath, appUrl, {
+        ZODIAC_API_KEY: apiKey,
+        ZODIAC_API_URL: apiUrl,
+      })
+    } catch (error) {
+      reply(error instanceof Error ? error : new Error(String(error)))
+      throw error
+    }
+    reply()
   } finally {
     await close()
   }
-
-  const apiKey = await exchangeCodeForKey(appUrl, code, codeVerifier)
-
-  const envPath = join(rootDir, '.env')
-  const apiUrl = `${appUrl}/api/v1`
-  writeEnv(envPath, appUrl, { ZODIAC_API_KEY: apiKey, ZODIAC_API_URL: apiUrl })
 
   // So a same-run `pull` targets the org we just authorized, not the default.
   process.env.ZODIAC_API_KEY = apiKey
@@ -123,9 +134,15 @@ type StartServerOptions = {
   appUrl: string
 }
 
+type Callback = {
+  code: string
+  /** Answers the waiting browser: success, or the error that stopped the CLI. */
+  reply: (error?: Error) => void
+}
+
 type StartServerResult = {
   port: number
-  waitForCode: (timeoutMs: number) => Promise<string>
+  waitForCode: (timeoutMs: number) => Promise<Callback>
   close: () => Promise<void>
 }
 
@@ -133,12 +150,13 @@ const startCallbackServer = async ({
   expectedState,
   appUrl,
 }: StartServerOptions): Promise<StartServerResult> => {
-  let resolveCode: (code: string) => void = () => {}
+  let resolveCode: (callback: Callback) => void = () => {}
   let rejectCode: (err: Error) => void = () => {}
-  const codePromise = new Promise<string>((res, rej) => {
+  const codePromise = new Promise<Callback>((res, rej) => {
     resolveCode = res
     rejectCode = rej
   })
+  let received = false
 
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== 'GET' || !req.url?.startsWith('/callback')) {
@@ -178,16 +196,48 @@ const startCallbackServer = async ({
       return
     }
 
-    respondHtml(
-      res,
-      200,
-      renderHtml(
-        'Authorized',
-        `<p>Your CLI now has its API key. You can close this tab and return to your terminal.</p>
-         <p><a href="${escapeHtml(appUrl)}">Back to Zodiac</a></p>`
+    // A reload of the callback tab: the first code is already being used.
+    if (received) {
+      respondHtml(
+        res,
+        409,
+        renderHtml(
+          'Already received',
+          `<p>The CLI already received an auth code for this session. Check your terminal for the result.</p>`
+        )
       )
-    )
-    resolveCode(code)
+      return
+    }
+    received = true
+
+    resolveCode({
+      code,
+      reply: (error) => {
+        if (error == null) {
+          respondHtml(
+            res,
+            200,
+            renderHtml(
+              'Authorized',
+              `<p>Your CLI now has its API key. You can close this tab and return to your terminal.</p>
+               <p><a href="${escapeHtml(appUrl)}">Back to Zodiac</a></p>`
+            )
+          )
+          return
+        }
+
+        respondHtml(
+          res,
+          500,
+          renderHtml(
+            'Authorization failed',
+            `<p>The CLI could not get its API key:</p>
+             <p><code>${escapeHtml(error.message)}</code></p>
+             <p>Please re-run <code>zodiac init</code>.</p>`
+          )
+        )
+      },
+    })
   }
 
   const server = createServer(handler)
@@ -204,9 +254,9 @@ const startCallbackServer = async ({
     })
 
   const waitForCode = (timeoutMs: number) =>
-    Promise.race<string>([
+    Promise.race<Callback>([
       codePromise,
-      new Promise<string>((_, rej) =>
+      new Promise<Callback>((_, rej) =>
         setTimeout(() => {
           rejectCode(new Error(`Timed out waiting for CLI auth callback`))
           rej(new Error(`Timed out waiting for CLI auth callback`))
