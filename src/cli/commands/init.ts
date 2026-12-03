@@ -85,7 +85,7 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
     // tells what happened instead of claiming success up front.
     try {
       apiKey = await exchangeCodeForKey(appUrl, code, codeVerifier)
-      writeEnv(envPath, appUrl, {
+      writeEnv(envPath, appUrl, scope, {
         ZODIAC_API_KEY: apiKey,
         ZODIAC_API_URL: apiUrl,
       })
