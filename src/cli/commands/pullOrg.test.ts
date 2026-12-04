@@ -35,6 +35,13 @@ const mockAccounts = [
         address: '0xaaaa00000000000000000000000000000000aaaa',
         vault: true,
         spec: null,
+        threshold: 3,
+        owners: [
+          '0xbbbb00000000000000000000000000000000bbbb',
+          '0xcccc00000000000000000000000000000000cccc',
+          '0xdddd00000000000000000000000000000000dddd',
+        ],
+        modules: ['0xffff00000000000000000000000000000000ffff'],
       },
       {
         id: 'roles-1',
@@ -46,8 +53,7 @@ const mockAccounts = [
         spec: { ref: 'ops', type: 'ROLES', chain: 1 },
       },
       // Known only by address — a Safe owner, so the codegen has no key for
-      // it. `/accounts` still vouched for it holding code, so it is asked
-      // about like the rest.
+      // it.
       {
         id: 'owner-1',
         type: 'SAFE',
@@ -57,7 +63,8 @@ const mockAccounts = [
         vault: false,
         spec: null,
       },
-      // Shares `Treasury` with the mainnet safe above, on another chain.
+      // Shares `Treasury` with the mainnet safe above, on another chain —
+      // one the indexer does not track, so it comes without its state.
       {
         id: 'vault-2',
         type: 'SAFE',
@@ -81,42 +88,6 @@ const mockAccounts = [
   },
 ]
 
-const mockResolvedSafe = {
-  type: 'SAFE',
-  chain: 1,
-  address: '0xaaaa00000000000000000000000000000000aaaa',
-  threshold: 3,
-  owners: [
-    '0xbbbb00000000000000000000000000000000bbbb',
-    '0xcccc00000000000000000000000000000000cccc',
-    '0xdddd00000000000000000000000000000000dddd',
-  ],
-  modules: [],
-}
-
-let resolvedAccounts: unknown[] = []
-
-const mockResolvedRolesMod = {
-  type: 'ROLES',
-  chain: 1,
-  address: '0xffff00000000000000000000000000000000ffff',
-  owner: '0xaaaa00000000000000000000000000000000aaaa',
-  target: '0xaaaa00000000000000000000000000000000aaaa',
-  avatar: '0xaaaa00000000000000000000000000000000aaaa',
-  roles: [],
-  allowances: [],
-  multisend: [],
-}
-
-const mockResolvedOwner = {
-  type: 'SAFE',
-  chain: 1,
-  address: '0xdddd00000000000000000000000000000000dddd',
-  threshold: 1,
-  owners: [],
-  modules: [],
-}
-
 mock.module('../../api', () => ({
   OrganizationApiClient: class {
     listUsers() {
@@ -126,33 +97,6 @@ mock.module('../../api', () => ({
       return Promise.resolve(mockAccounts)
     }
   },
-
-  ConstellationApiClient: class {
-    resolveConstellation(
-      _workspaceId: string,
-      payload: {
-        specification: { chain: number; address: string; type: string }[]
-      }
-    ) {
-      resolvedAccounts = payload.specification
-
-      return Promise.resolve({
-        result: [
-          mockResolvedSafe,
-          mockResolvedRolesMod,
-          mockResolvedOwner,
-          ...payload.specification.slice(3).map(({ chain, address }) => ({
-            type: 'SAFE',
-            chain,
-            address,
-            threshold: 1,
-            owners: [],
-            modules: [],
-          })),
-        ],
-      })
-    }
-  },
 }))
 
 describe('pullOrg', () => {
@@ -160,52 +104,57 @@ describe('pullOrg', () => {
 
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true })
-    resolvedAccounts = []
   })
 
-  // An address identifies the account for every caller. A node without one is
-  // resolved against the setup safe of whoever's API key asked, which answers
-  // for the account *that* caller would deploy — so every account is named by
-  // its address, and none of them declares anything to merge over what the
-  // endpoint reads.
-  it('names every listed account by address and declares nothing', async () => {
+  // A Safe reads as the account it names, with the state `/accounts` lists
+  // for it. Only what a constellation declares is pushed, so this is for
+  // reading only.
+  it('gives a Safe the owners, threshold and modules it is listed with', async () => {
     mkdirSync(tmpDir, { recursive: true })
 
     const { pullOrg } = await import('./pullOrg')
     await pullOrg({ apiKey: 'zodiac_test-key', rootDir: tmpDir })
 
-    expect(resolvedAccounts).toEqual([
-      {
-        ref: 'account_0',
-        type: 'SAFE',
-        chain: 1,
-        address: '0xaaaa00000000000000000000000000000000aaaa',
-      },
-      {
-        ref: 'account_1',
-        type: 'ROLES',
-        chain: 1,
-        address: '0xffff00000000000000000000000000000000ffff',
-      },
-      {
-        ref: 'account_2',
-        type: 'SAFE',
-        chain: 1,
-        address: '0xdddd00000000000000000000000000000000dddd',
-      },
-      {
-        ref: 'account_3',
-        type: 'SAFE',
-        chain: 100,
-        address: '0x9999000000000000000000000000000000009999',
-      },
-      {
-        ref: 'account_4',
-        type: 'SAFE',
-        chain: 1,
-        address: '0x8888000000000000000000000000000000008888',
-      },
-    ])
+    const { accounts } = await import(join(tmpDir, '.zodiac', 'index.js'))
+    const { safes } = accounts['Test Workspace']
+
+    expect(
+      safes[1][
+        `Treasury (${getAddress('0xaaaa00000000000000000000000000000000aaaa')})`
+      ]
+    ).toEqual({
+      id: 'vault-1',
+      label: 'Treasury',
+      address: '0xaaaa00000000000000000000000000000000aaaa',
+      chain: 1,
+      vault: true,
+      threshold: 3,
+      owners: [
+        '0xbbbb00000000000000000000000000000000bbbb',
+        '0xcccc00000000000000000000000000000000cccc',
+        '0xdddd00000000000000000000000000000000dddd',
+      ],
+      modules: ['0xffff00000000000000000000000000000000ffff'],
+    })
+  })
+
+  // The indexer does not track every chain, and an app that predates the
+  // Safe state lists none: the account is still there to be named.
+  it('lists a Safe without state it is not listed with', async () => {
+    mkdirSync(tmpDir, { recursive: true })
+
+    const { pullOrg } = await import('./pullOrg')
+    await pullOrg({ apiKey: 'zodiac_test-key', rootDir: tmpDir })
+
+    const { accounts } = await import(join(tmpDir, '.zodiac', 'index.js'))
+
+    expect(accounts['Test Workspace'].safes[100].Treasury).toEqual({
+      id: 'vault-2',
+      label: 'Treasury',
+      address: '0x9999000000000000000000000000000000009999',
+      chain: 100,
+      vault: true,
+    })
   })
 
   // A constellation is scoped to one chain, so a label is only ambiguous

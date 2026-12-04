@@ -52,11 +52,26 @@ function deriveRefs(
   const byIdentity = new Map<ConstellationNodeInternal, string>()
   const byLabel = new Map<string, string>()
 
-  const register = (node: ConstellationNodeInternal, ref: string) => {
+  // Refs per constellation: an explicit `ref` can repeat one that another
+  // node is keyed by, which a key alone never could.
+  const taken = new Map<string, ConstellationNodeInternal>()
+
+  // A node's own `ref` wins over the name it is passed under.
+  const register = (node: ConstellationNodeInternal, name: string) => {
+    const ref = node.ref ?? name
     invariant(
       IDENTIFIER.test(ref),
       `Invalid ref "${ref}": a ref is a JavaScript identifier, and cannot start with "$"`
     )
+
+    const scoped = `${constellationKey(node._constellation)}:${ref}`
+    const other = taken.get(scoped)
+    invariant(
+      other == null || other === node,
+      `The ref "${ref}" names both "${other?.label}" and "${node.label}" in the constellation "${node._constellation.label}". Give each node a ref of its own.`
+    )
+    taken.set(scoped, node)
+
     byIdentity.set(node, ref)
     byLabel.set(labelKey(node), ref)
   }

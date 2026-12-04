@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findSource, webUrlOfRemote } from './source'
+import { findCommit, findSource, webUrlOfRemote } from './source'
 
 describe('webUrlOfRemote', () => {
   it.each([
@@ -125,5 +125,96 @@ describe('findSource', () => {
     const dir = createRepository('git@github.com:gnosisguild/treasury.git')
 
     expect(await findSource(dir)).toBe('https://example.com/treasury')
+  })
+})
+
+describe('findCommit', () => {
+  const env = { ...process.env }
+
+  beforeEach(() => {
+    delete process.env.ZODIAC_COMMIT
+    delete process.env.GITHUB_SHA
+  })
+
+  afterEach(() => {
+    process.env = { ...env }
+  })
+
+  const git = (dir: string, ...args: string[]) =>
+    spawnSync(
+      'git',
+      [
+        '-C',
+        dir,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { encoding: 'utf8' }
+    ).stdout.trim()
+
+  const createRepository = ({ commit }: { commit: boolean }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'zodiac-commit-test-'))
+
+    spawnSync('git', ['init', '--quiet', dir])
+
+    if (commit) {
+      writeFileSync(join(dir, 'index.ts'), 'export {}\n')
+      git(dir, 'add', '.')
+      git(dir, 'commit', '--quiet', '-m', 'init')
+    }
+
+    return dir
+  }
+
+  it('names the commit the code is checked out at', async () => {
+    const dir = createRepository({ commit: true })
+
+    expect(await findCommit(dir)).toEqual({
+      commit: git(dir, 'rev-parse', 'HEAD'),
+      dirty: false,
+    })
+  })
+
+  it('tells when the checkout holds changes the commit does not', async () => {
+    const dir = createRepository({ commit: true })
+    writeFileSync(join(dir, 'index.ts'), 'export const changed = true\n')
+
+    expect(await findCommit(dir)).toMatchObject({ dirty: true })
+  })
+
+  it('names nothing for a repository without commits', async () => {
+    expect(
+      await findCommit(createRepository({ commit: false }))
+    ).toBeUndefined()
+  })
+
+  it('names nothing outside of a repository', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zodiac-commit-test-'))
+
+    expect(await findCommit(dir)).toBeUndefined()
+  })
+
+  it('names the commit a GitHub workflow runs for', async () => {
+    process.env.GITHUB_SHA = 'abc123'
+
+    expect(await findCommit(createRepository({ commit: true }))).toEqual({
+      commit: 'abc123',
+      dirty: false,
+    })
+  })
+
+  it('prefers the commit the environment names', async () => {
+    process.env.GITHUB_SHA = 'abc123'
+    process.env.ZODIAC_COMMIT = 'def456'
+
+    expect(await findCommit(createRepository({ commit: false }))).toEqual({
+      commit: 'def456',
+      dirty: false,
+    })
   })
 })

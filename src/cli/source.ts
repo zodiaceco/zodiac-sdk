@@ -79,17 +79,48 @@ const parseUrl = (value: string) => {
   }
 }
 
-const originOf = async (dir: string) => {
+/**
+ * The commit of the code that defines a mandate, so Zodiac can record what
+ * each version was pushed from. In order: `ZODIAC_COMMIT`, the commit a
+ * GitHub workflow runs for, and the commit `dir` has checked out.
+ *
+ * `dirty` says whether the checkout holds changes the commit does not, in
+ * which case what is pushed is not what the commit says.
+ */
+export const findCommit = async (
+  dir: string
+): Promise<{ commit: string; dirty: boolean } | undefined> => {
+  const { ZODIAC_COMMIT, GITHUB_SHA } = process.env
+
+  if (ZODIAC_COMMIT) {
+    return { commit: ZODIAC_COMMIT, dirty: false }
+  }
+
+  if (GITHUB_SHA) {
+    return { commit: GITHUB_SHA, dirty: false }
+  }
+
+  const commit = await git(dir, ['rev-parse', 'HEAD'])
+
+  if (commit == null) {
+    return undefined
+  }
+
+  const status = await git(dir, ['status', '--porcelain', '--', '.'])
+
+  return { commit, dirty: status != null && status !== '' }
+}
+
+const originOf = (dir: string) => git(dir, ['remote', 'get-url', 'origin'])
+
+const git = async (dir: string, args: string[]) => {
   try {
-    const { stdout } = await promisify(execFile)(
-      'git',
-      ['remote', 'get-url', 'origin'],
-      { cwd: dir }
-    )
+    const { stdout } = await promisify(execFile)('git', args, { cwd: dir })
 
     return stdout.trim()
   } catch {
-    // No git, no repository, or no remote called origin.
+    // No git, no repository, or nothing to answer with — such as a remote
+    // called origin, or a commit in a repository without one.
     return undefined
   }
 }

@@ -420,6 +420,17 @@ await push({ ggDao, ggDaoRoles, newSafe, newRoles })
 
 All referenced nodes must be included in the `push()` call.
 
+A node's ref is how the app follows it from one revision to the next, so
+renaming its export would make it a different node. To keep its identity
+independent of the name it is exported under, declare the ref on the node —
+it wins over the key, and is never pushed as state:
+
+```ts
+export const mainTreasury = eth.safe['Treasury']({ ref: 'treasury' })
+```
+
+Refs are unique within a constellation.
+
 By default, `push()` creates an API client from the `ZODIAC_API_KEY` environment variable. You can pass a custom client:
 
 ```ts
@@ -445,12 +456,126 @@ Zodiac refused the constellation "Production". Some policies of this constellati
   • opsRoles ("Ops Roles") › roles › treasury_ops › policy: "Treasury Ops" is a policy on another Roles modifier. Mark this role as that policy too.
 ```
 
+## Mandate API
+
+> [!WARNING]
+> Mandates are not production ready. Their API, the CLI commands and what
+> Zodiac stores for them will change in breaking ways, without notice and
+> without a major version bump. Do not rely on them yet.
+
+A mandate says how the vaults of a workspace are meant to be invested: the
+sleeves it is split into, the classes of assets each sleeve holds and the share
+each class is planned to take, and the tokens that belong to each class. Pushing
+a mandate needs an **organization** API key (`zodiac init` asks which kind to
+mint).
+
+```ts
+// mandates/index.ts
+import { mandate } from '@zodiaceco/sdk'
+
+export const treasury = mandate({
+  workspace: 'GG',
+  label: 'Treasury',
+  chain: 1,
+  screeningThreshold: 10_000,
+  vaults: ['GG DAO'], // vault labels from `pull-org`, or addresses
+  sleeves: {
+    liquidity: {
+      label: 'Liquidity',
+      classes: {
+        stables: { label: 'Stablecoins', planPercent: 60 },
+      },
+    },
+    growth: {
+      label: 'Growth',
+      classes: {
+        majors: { label: 'Majors', planPercent: 40 },
+      },
+    },
+  },
+  counterparties: {
+    circle: { label: 'Circle' },
+  },
+  assets: [
+    {
+      address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      label: 'USDC',
+      class: 'stables',
+      counterparty: 'circle',
+    },
+    {
+      address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+      label: 'WETH',
+      class: 'majors',
+    },
+  ],
+})
+```
+
+Sleeves, classes and counterparties are identified by the keys they are
+declared under, and assets name their class and counterparty by those keys,
+checked as you type. A class key is unique across the whole mandate. `vaults`
+completes with the vaults of the workspace on the mandate's chain.
+
+### Pushing mandates
+
+`zodiac mandate push` imports `mandates/index.ts` and pushes every named
+export, each under its **export name as the mandate's ref**. The ref is what
+identifies a mandate within its workspace: pushing the same ref again updates
+that mandate (its label can change), and renaming the export creates a new
+one. A mandate cannot move to another chain, and a vault is governed by one
+mandate at most.
+
+To keep a mandate's identity independent of its export name, declare its
+`ref`, which wins over the name it is pushed under:
+
+```ts
+export const mainTreasury = mandate({ ref: 'treasury', workspace: 'GG', ... })
+```
+
+`pushMandates()` then also takes a list, as long as every mandate in it
+declares its ref. Refs are unique within a workspace.
+
+Because a renamed export creates a mandate rather than updating its old one,
+`zodiac mandate push` asks before creating any mandate, and points out an
+existing mandate with the same label as one it was likely renamed from.
+Without a terminal to ask in, as in CI, a push that would create a mandate is
+refused unless it passes `--yes`. A dry run says which mandates it would
+create.
+
+Every version records where it came from, so a push names its `source` and
+`commit`. The CLI finds them the way it finds a constellation's source:
+`ZODIAC_SOURCE` / `ZODIAC_COMMIT`, then a GitHub workflow's repository and
+`GITHUB_SHA`, then the git checkout of the entrypoint. It warns when the
+checkout holds uncommitted changes, as the version would then not match its
+commit. Pushing what the latest version already says creates no version.
+
+```ts
+import { pushMandates } from '@zodiaceco/sdk'
+
+const results = await pushMandates({ treasury }, { source, commit })
+// [{ ref: 'treasury', id, url, version, changed, verified }]
+```
+
+`checkMandates()` has Zodiac check mandates exactly as a push would, without
+storing anything, and `specifyMandates()` returns the payloads without sending
+them. When Zodiac refuses a mandate, a `MandateRejectedError` names each issue
+the way the mandate declares it:
+
+```
+Zodiac refused the mandate treasury ("Treasury"). Some vaults of this mandate are governed by another mandate:
+  • vaults › "GG DAO": 0xcccc… is governed by the mandate "Ops" (ops) already
+```
+
+`zodiac mandate list` prints the mandates of every workspace, or of one with
+`--workspace <name>`.
+
 ## CLI reference
 
 ```
 Usage: zodiac [options] [command]
 
-Zodiac SDK CLI – pull org data and contract ABIs, push constellations
+Zodiac SDK CLI – pull org data and contract ABIs, push constellations and mandates
 
 Options:
   -V, --version        output the version number
@@ -464,6 +589,8 @@ Commands:
   pull-contracts       Fetch contract ABIs, generate typed permissions kit. Needs no API key (--module <file> to export the types instead of augmenting the global AllowKit)
   pull                 Fetch Zodiac org and contracts ABI, generate SDK functions
   push [entrypoint]    Push the nodes an entrypoint exports and open them for review (--no-open to skip the browser, --source <url> to name where they are defined, --dry-run to print what would be pushed and have Zodiac check it)
+  mandate push [entrypoint]  Push the mandates an entrypoint exports, each under its export name as ref (--no-open, --source <url>, --commit <sha>, --dry-run, --yes to create new mandates without asking)
+  mandate list         List the mandates of your workspaces (--workspace <name> for one)
   help [command]       display help for command
 ```
 

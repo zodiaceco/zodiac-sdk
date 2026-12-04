@@ -1,9 +1,18 @@
 import type { Address, ChainId } from '@zodiaceco/api-types'
 import { UUID } from 'crypto'
-import { createRequire } from 'module'
-import { resolveZodiacDir } from '../paths'
+import {
+  findWorkspace,
+  loadCodegen,
+  type Account,
+  type AccountsByChain,
+  type AccountsByLabel,
+  type CodegenData,
+  type GeneratedCodegen,
+} from '../codegen'
 import { PermissionEntry } from './permissionEntries'
 import type { AllowanceSpec } from './types'
+
+export type { CodegenData } from '../codegen'
 
 /**
  * A role definition keyed by role name. Entries describe what the role may do —
@@ -28,57 +37,6 @@ export type RoleDef = {
     }
   | { policy?: undefined; description?: undefined }
 )
-
-type User = {
-  id: UUID
-  fullName: string
-  personalSafes: Record<
-    number,
-    { address: Lowercase<Address>; active: boolean }
-  >
-}
-
-type Account = {
-  id: UUID
-  label: string
-  address: Lowercase<Address>
-  chain: ChainId
-  /** True for accounts promoted to a workspace vault. */
-  vault: boolean
-}
-
-type AccountsByLabel = Readonly<Record<string, Account>>
-
-/**
- * A workspace's accounts, grouped by node type and then by chain.
- *
- * Both groupings keep bracket-accessor namespaces apart, so that a label is
- * only ever ambiguous between accounts a constellation could actually choose
- * between: a SAFE and a ROLES mod sharing a label don't collide, and neither
- * do two safes of the same name on different chains.
- */
-type WorkspaceAccounts = {
-  workspaceId: UUID
-  workspaceName: string
-  safes: AccountsByChain
-  rolesMods: AccountsByChain
-  delays: AccountsByChain
-}
-
-type AccountsByChain = { readonly [chain in ChainId]?: AccountsByLabel }
-
-/** Shape of the codegen data produced by `zodiac pull-org`. */
-export type CodegenData = {
-  users: Readonly<Record<string, User>>
-  accounts: Readonly<Record<string, WorkspaceAccounts>>
-}
-
-// If `pull-org` has been run, the consumer's `.zodiac/index.d.ts` augments
-// `ZodiacGeneratedCodegen` with literal `users`/`accounts` shapes. Otherwise
-// the interface is empty and we fall back to the wide `CodegenData`.
-type GeneratedCodegen = ZodiacGeneratedCodegen extends CodegenData
-  ? ZodiacGeneratedCodegen
-  : CodegenData
 
 type ConstellationOpts<C extends CodegenData> = {
   /** Workspace to scope accounts and roles to. */
@@ -151,6 +109,13 @@ type NodeBase = Readonly<{
   address?: Address
   /** Deployment nonce — required for new nodes, optional for existing. */
   nonce?: bigint
+  /**
+   * What identifies the node within its constellation from one push to the
+   * next. Defaults to the name it is pushed under: its export name, or its
+   * key in the object passed to `push()`. Set it to keep the node's identity
+   * when that name changes.
+   */
+  ref?: string
 }>
 
 /** A safe node — a reference to one the workspace already has, or a new one
@@ -232,6 +197,13 @@ export type ConstellationNodeInternal = ConstellationNode & {
 /** A safe that is not deployed yet: its address is derived via CREATE2 from
  * `nonce`, so its full spec is needed. */
 type NewSafeProps = {
+  /**
+   * What identifies the node within its constellation from one push to the
+   * next. Defaults to the name it is pushed under: its export name, or its
+   * key in the object passed to `push()`. Set it to keep the node's identity
+   * when that name changes.
+   */
+  ref?: string
   /** Deployment nonce for CREATE2 address derivation. */
   nonce: bigint
   /** Number of owner signatures required to execute a transaction. */
@@ -247,6 +219,13 @@ type NewSafeProps = {
 /** A roles modifier that is not deployed yet: its address is derived via
  * CREATE2 from `nonce`. */
 type NewRolesProps = {
+  /**
+   * What identifies the node within its constellation from one push to the
+   * next. Defaults to the name it is pushed under: its export name, or its
+   * key in the object passed to `push()`. Set it to keep the node's identity
+   * when that name changes.
+   */
+  ref?: string
   /** Deployment nonce for CREATE2 address derivation. */
   nonce: bigint
   /** The safe that this roles modifier controls. Defaults to the new safe with the same label, when one exists. */
@@ -270,6 +249,13 @@ type NewRolesProps = {
 /** A delay modifier that is not deployed yet: its address is derived via
  * CREATE2 from `nonce`. */
 type NewDelayProps = {
+  /**
+   * What identifies the node within its constellation from one push to the
+   * next. Defaults to the name it is pushed under: its export name, or its
+   * key in the object passed to `push()`. Set it to keep the node's identity
+   * when that name changes.
+   */
+  ref?: string
   /** Deployment nonce for CREATE2 address derivation. */
   nonce: bigint
   /** The safe that this delay modifier controls. Defaults to the new safe with the same label, when one exists. */
@@ -408,21 +394,6 @@ export type ConstellationMeta = {
   workspaceId: UUID
 }
 
-const EMPTY_CODEGEN: CodegenData = { users: {}, accounts: {} }
-
-// Until `zodiac pull-org` has run there is no codegen, and a constellation that
-// only declares new nodes can still be pushed. Naming an existing account then
-// reads as declaring a new one.
-function loadCodegen(): CodegenData {
-  const require = createRequire(import.meta.url)
-  try {
-    return require(resolveZodiacDir()) as CodegenData
-  } catch (error: any) {
-    if (error?.code === 'MODULE_NOT_FOUND') return EMPTY_CODEGEN
-    throw error
-  }
-}
-
 /**
  * Creates a constellation scoped to a workspace and chain.
  *
@@ -453,17 +424,7 @@ export function constellation<
 ): ConstellationResult<C, W, Ch> {
   const codegen: CodegenData = internal?.codegen ?? loadCodegen()
 
-  const ws = codegen.accounts[opts.workspace]
-  // Without codegen nothing is known yet, and only new nodes can be declared.
-  // With it, a workspace it lacks is a typo or one created since the pull:
-  // pushing would send no workspace at all.
-  const workspaces = Object.keys(codegen.accounts)
-  if (ws == null && workspaces.length > 0) {
-    throw new Error(
-      `Unknown workspace "${opts.workspace}". Your org has ${workspaces.map((name) => `"${name}"`).join(', ')}. ` +
-        'If you created it since, run `zodiac pull-org`.'
-    )
-  }
+  const ws = findWorkspace(codegen, opts.workspace)
   const safesByLabel: Record<string, Account> = {}
   const rolesByLabel: Record<string, Account> = {}
   const delaysByLabel: Record<string, Account> = {}
@@ -520,13 +481,17 @@ export function constellation<
         // original, so prefer `existing.label` when it's available.
         const specLabel: string = existing?.label ?? name
         const fn = (overrides?: Record<string, any>) => {
-          const declared = withModifierDefaults(type, existing, overrides ?? {})
+          // A ref names the node rather than declaring anything about the
+          // account, so it never counts as declared state.
+          const { ref, ...rest } = overrides ?? {}
+          const declared = withModifierDefaults(type, existing, rest)
 
           return makeNodeRef(
             {
               type,
               ...(existing || {}),
               ...declared,
+              ...(ref != null && { ref }),
               label: specLabel,
             },
             Object.keys(declared)
