@@ -477,6 +477,96 @@ describe('push', () => {
     expect(specs[1].ref).toBe('treasury')
   })
 
+  it('uses the ref a node declares over the key it is passed under', async () => {
+    const eth = setup()
+
+    const { api, lastPayload } = mockApi()
+    await push({ renamed: eth.safe['GG DAO']({ ref: 'dao' }) }, { api })
+
+    expect(lastPayload().specification[0].ref).toBe('dao')
+  })
+
+  it('never pushes a ref as declared state', async () => {
+    const eth = setup()
+
+    const { api, lastPayload } = mockApi()
+    await push([eth.safe['GG DAO']({ ref: 'dao' })], { api })
+
+    expect(lastPayload().specification).toEqual([
+      {
+        ref: 'dao',
+        type: 'SAFE',
+        chain: 1,
+        label: 'GG DAO',
+        address: '0xcccc00000000000000000000000000000000cccc',
+        vault: true,
+      },
+    ])
+  })
+
+  it('references a node by the ref it declares', async () => {
+    const eth = setup()
+    const dao = eth.safe['GG DAO']({ ref: 'dao' })
+    const roles = eth.roles['New Roles']({
+      ref: 'roles',
+      nonce: 0n,
+      target: dao,
+    })
+
+    const { api, lastPayload } = mockApi()
+    await push({ a: dao, b: roles }, { api })
+
+    expect(lastPayload().specification[1]).toMatchObject({
+      ref: 'roles',
+      target: '$dao',
+      owner: '$dao',
+      avatar: '$dao',
+    })
+  })
+
+  it('refuses two nodes of a constellation under one ref', async () => {
+    const eth = setup()
+    const { api } = mockApi()
+
+    expect(
+      push(
+        {
+          dao: eth.safe['GG DAO'],
+          other: eth.safe['Treasury']({ ref: 'dao' }),
+        },
+        { api }
+      )
+    ).rejects.toThrow('The ref "dao" names both "GG DAO" and "Treasury"')
+  })
+
+  it('takes one ref in two constellations', async () => {
+    const onMainnet = setup()
+    const onGnosis = constellation(
+      { workspace: 'GG', label: 'test', chain: 100 },
+      { codegen }
+    )
+    const applyConstellation = mock(() => Promise.resolve({ ok: true }))
+
+    await push(
+      [
+        onMainnet.safe['Treasury']({ ref: 'treasury' }),
+        onGnosis.safe['Treasury']({ ref: 'treasury' }),
+      ],
+      { api: { applyConstellation } as any }
+    )
+
+    expect(applyConstellation).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a declared ref that is not an identifier', async () => {
+    const eth = setup()
+    const { api } = mockApi()
+
+    expect(
+      push([eth.safe['GG DAO']({ ref: 'not a ref' })], { api })
+    ).rejects.toThrow('Invalid ref "not a ref"')
+  })
+
   // A ref is the name a node is declared under, and export names are
   // conventionally camelCase. Rejecting them would make the documented way of
   // writing a constellation the one way it cannot be written.

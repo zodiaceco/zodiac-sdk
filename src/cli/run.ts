@@ -3,6 +3,10 @@ import { config as loadDotenv } from 'dotenv'
 import { checkForUpdate, ownVersion } from './checkForUpdate'
 import { create } from './commands/create'
 import { init } from './commands/init'
+import {
+  listMandatesCommand,
+  pushMandatesEntrypoint,
+} from './commands/mandates'
 import { pullContracts } from './commands/pullContracts'
 import { pullOrg } from './commands/pullOrg'
 import { pushEntrypoint } from './commands/push'
@@ -28,7 +32,7 @@ export const run = async (argv: string[] = process.argv) => {
   program
     .name('zodiac')
     .description(
-      'Zodiac SDK CLI – pull org data and contract ABIs, push constellations'
+      'Zodiac SDK CLI – pull org data and contract ABIs, push constellations and mandates'
     )
     .version(ownVersion())
     .option(
@@ -126,6 +130,65 @@ export const run = async (argv: string[] = process.argv) => {
         })
       }
     )
+
+  const mandate = program
+    .command('mandate')
+    .description(
+      'Manage the mandates of your workspaces. Needs an organization API key (`zodiac init`).'
+    )
+
+  mandate
+    .command('push')
+    .description(
+      'Push the mandates an entrypoint exports to Zodiac, each under its export name as ref, and open the ones that changed for review.'
+    )
+    .argument(
+      '[entrypoint]',
+      'module exporting the mandates (default: mandates/index.ts in the project root)'
+    )
+    .option('--no-open', 'do not open the review pages in a browser')
+    .option(
+      '--dry-run',
+      'print what would be pushed and have Zodiac check it, without storing anything (prints only, without an API key)'
+    )
+    .option(
+      '--source <url>',
+      'where the mandates are defined (default: ZODIAC_SOURCE, or the git repository the entrypoint is checked out from)'
+    )
+    .option(
+      '--commit <sha>',
+      'the commit the mandates are pushed from (default: ZODIAC_COMMIT, GITHUB_SHA, or the commit the entrypoint is checked out at)'
+    )
+    .action(
+      async (
+        entrypoint: string | undefined,
+        opts: {
+          open: boolean
+          source?: string
+          commit?: string
+          dryRun?: boolean
+        },
+        cmd
+      ) => {
+        await pushMandatesEntrypoint({
+          entrypoint,
+          openInBrowser: opts.open,
+          config: cmd.optsWithGlobals().config,
+          source: opts.source,
+          commit: opts.commit,
+          dryRun: opts.dryRun,
+        })
+      }
+    )
+
+  mandate
+    .command('list')
+    .description('List the mandates of your workspaces')
+    .option('-w, --workspace <name>', 'only the mandates of this workspace')
+    .action(async (opts: { workspace?: string }, cmd) => {
+      const { apiKey } = await loadConfig(cmd.optsWithGlobals().config)
+      await listMandatesCommand({ apiKey, workspace: opts.workspace })
+    })
 
   program
     .command('create')

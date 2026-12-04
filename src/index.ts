@@ -21,3 +21,18 @@ export type {
   PermissionEntry,
   Permissions,
 } from './constellations'
+export {
+  MandateRejectedError,
+  checkMandates,
+  listMandates,
+  mandate,
+  pushMandates,
+  specifyMandates,
+} from './mandates'
+export type {
+  Mandate,
+  MandateAssetDef,
+  MandateClassDef,
+  MandateCounterpartyDef,
+  MandateSleeveDef,
+} from './mandates'

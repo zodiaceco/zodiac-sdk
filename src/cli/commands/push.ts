@@ -185,3 +185,5 @@ const checkProject = async (
 }
 
 class MissingApiKeyError extends Error {}
+
+export { pushMandatesEntrypoint } from './mandates'
