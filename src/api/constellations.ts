@@ -1,8 +1,6 @@
 import {
   ApplyConstellationPayload,
   ApplyConstellationResult,
-  ResolveConstellationPayload,
-  ResolveConstellationResult,
 } from '@zodiaceco/api-types'
 import { type UUID } from 'crypto'
 import { ApiClient } from './client'
@@ -33,24 +31,6 @@ export class ConstellationApiClient extends ApiClient {
   ): Promise<{ ok: true }> {
     return this.postJson(
       `workspace/${workspaceId}/constellation/check`,
-      payload
-    )
-  }
-
-  /**
-   * Reports what the accounts a specification names look like on chain.
-   *
-   * Declarations are merged over what is read, and a node with no address is
-   * resolved against the setup safe of whoever's API key asks — describing the
-   * account *that* caller would deploy. Name accounts by address and declare
-   * nothing to be told only what is there, the same for every key.
-   */
-  resolveConstellation(
-    workspaceId: UUID,
-    payload: ResolveConstellationPayload
-  ): Promise<ResolveConstellationResult> {
-    return this.postJson(
-      `workspace/${workspaceId}/constellation/resolve`,
       payload
     )
   }
