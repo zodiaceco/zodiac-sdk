@@ -531,6 +531,13 @@ export const mainTreasury = mandate({ ref: 'treasury', workspace: 'GG', ... })
 `pushMandates()` then also takes a list, as long as every mandate in it
 declares its ref. Refs are unique within a workspace.
 
+Because a renamed export creates a mandate rather than updating its old one,
+`zodiac mandate push` asks before creating any mandate, and points out an
+existing mandate with the same label as one it was likely renamed from.
+Without a terminal to ask in, as in CI, a push that would create a mandate is
+refused unless it passes `--yes`. A dry run says which mandates it would
+create.
+
 Every version records where it came from, so a push names its `source` and
 `commit`. The CLI finds them the way it finds a constellation's source:
 `ZODIAC_SOURCE` / `ZODIAC_COMMIT`, then a GitHub workflow's repository and
@@ -577,7 +584,7 @@ Commands:
   pull-contracts       Fetch contract ABIs, generate typed permissions kit. Needs no API key (--module <file> to export the types instead of augmenting the global AllowKit)
   pull                 Fetch Zodiac org and contracts ABI, generate SDK functions
   push [entrypoint]    Push the nodes an entrypoint exports and open them for review (--no-open to skip the browser, --source <url> to name where they are defined, --dry-run to print what would be pushed and have Zodiac check it)
-  mandate push [entrypoint]  Push the mandates an entrypoint exports, each under its export name as ref (--no-open, --source <url>, --commit <sha>, --dry-run)
+  mandate push [entrypoint]  Push the mandates an entrypoint exports, each under its export name as ref (--no-open, --source <url>, --commit <sha>, --dry-run, --yes to create new mandates without asking)
   mandate list         List the mandates of your workspaces (--workspace <name> for one)
   help [command]       display help for command
 ```

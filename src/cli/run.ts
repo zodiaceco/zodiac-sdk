@@ -159,6 +159,10 @@ export const run = async (argv: string[] = process.argv) => {
       '--commit <sha>',
       'the commit the mandates are pushed from (default: ZODIAC_COMMIT, GITHUB_SHA, or the commit the entrypoint is checked out at)'
     )
+    .option(
+      '-y, --yes',
+      'create new mandates without asking (required to create one without a terminal)'
+    )
     .action(
       async (
         entrypoint: string | undefined,
@@ -167,6 +171,7 @@ export const run = async (argv: string[] = process.argv) => {
           source?: string
           commit?: string
           dryRun?: boolean
+          yes?: boolean
         },
         cmd
       ) => {
@@ -177,6 +182,7 @@ export const run = async (argv: string[] = process.argv) => {
           source: opts.source,
           commit: opts.commit,
           dryRun: opts.dryRun,
+          yes: opts.yes,
         })
       }
     )

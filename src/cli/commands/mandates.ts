@@ -1,4 +1,6 @@
+import * as prompts from '@clack/prompts'
 import type { MandateSummary } from '@zodiaceco/api-types'
+import type { UUID } from 'crypto'
 import { config as loadDotenv } from 'dotenv'
 import { dirname, resolve } from 'node:path'
 import open from 'open'
@@ -37,6 +39,13 @@ type PushMandatesEntrypointOptions = {
    * is printed only.
    */
   dryRun?: boolean
+  /**
+   * Create mandates without asking. A push that would create one asks first,
+   * as a renamed export creates a mandate rather than updating its old one.
+   * Without a terminal to ask in, such a push is refused unless this is set.
+   * @default false
+   */
+  yes?: boolean
 }
 
 /**
@@ -53,6 +62,7 @@ export const pushMandatesEntrypoint = async ({
   source,
   commit,
   dryRun = false,
+  yes = false,
 }: PushMandatesEntrypointOptions = {}) => {
   const { rootDir } = await loadProjectConfig(configPath)
   // Before the entrypoint, which may read it as it loads.
@@ -91,6 +101,12 @@ export const pushMandatesEntrypoint = async ({
     }
 
     const { apiKey } = await loadConfig(configPath)
+
+    const created = await findCreated(mandates, origin, apiKey)
+
+    if (created.length > 0 && !yes && !(await confirmCreate(created))) {
+      return
+    }
 
     try {
       const results = await pushMandates(mandates, { apiKey, ...origin })
@@ -191,6 +207,12 @@ const checkProject = async (
     return
   }
 
+  const created = await findCreated(mandates, origin, apiKey)
+
+  if (created.length > 0) {
+    console.error(describeCreated(created))
+  }
+
   try {
     await checkMandates(mandates, { apiKey, ...origin })
 
@@ -206,6 +228,99 @@ const checkProject = async (
 }
 
 class MissingApiKeyError extends Error {}
+
+type CreatedMandate = {
+  ref: string
+  label: string
+  /** The workspace's mandates as they are, to tell a rename by. */
+  existing: MandateSummary[]
+}
+
+/**
+ * The mandates a push would create rather than update: those whose ref their
+ * workspace holds no mandate under yet.
+ */
+const findCreated = async (
+  mandates: Parameters<typeof specifyMandates>[0],
+  origin: MandateOrigin,
+  apiKey: string
+): Promise<CreatedMandate[]> => {
+  // A mandate of a workspace nobody pulled is refused by the push itself,
+  // with what to do about it.
+  const payloads = specifyMandates(mandates, origin).filter(
+    ({ workspaceId }) => workspaceId !== ''
+  )
+  const workspaceIds = [...new Set(payloads.map((p) => p.workspaceId))]
+  const existing = new Map(
+    await Promise.all(
+      workspaceIds.map(
+        async (workspaceId) =>
+          [
+            workspaceId,
+            await listMandates(workspaceId as UUID, { apiKey }),
+          ] as const
+      )
+    )
+  )
+
+  return payloads.flatMap(({ workspaceId, ref, label }) => {
+    const inWorkspace = existing.get(workspaceId) ?? []
+
+    return inWorkspace.some((mandate) => mandate.ref === ref)
+      ? []
+      : [{ ref, label, existing: inWorkspace }]
+  })
+}
+
+const describeCreated = (created: CreatedMandate[]) =>
+  [
+    created.length === 1
+      ? 'This push creates a new mandate:'
+      : `This push creates ${created.length} new mandates:`,
+    ...created.flatMap(({ ref, label, existing }) => {
+      const namesake = existing.find((mandate) => mandate.label === label)
+
+      return [
+        `  • ${ref} ("${label}")`,
+        ...(namesake == null
+          ? []
+          : [
+              `    The mandate ${namesake.ref} is labelled "${label}" too. If you renamed its export, declare \`ref: '${namesake.ref}'\` to update it instead.`,
+            ]),
+      ]
+    }),
+  ].join('\n')
+
+/**
+ * A ref the workspace does not know is a new mandate — or an export that was
+ * renamed, which would leave its old mandate behind. Asks which one it is.
+ */
+const confirmCreate = async (created: CreatedMandate[]): Promise<boolean> => {
+  const description = describeCreated(created)
+
+  // Without a terminal to answer in — CI, a pipe — nobody can say it is new.
+  if (process.stdin.isTTY !== true) {
+    throw new Error(
+      `${description}\nPass --yes to create ${created.length === 1 ? 'it' : 'them'}, or declare the ref of the mandate it is meant to update.`
+    )
+  }
+
+  console.error(description)
+
+  const confirmed = await prompts.confirm({
+    message: created.length === 1 ? 'Create it?' : 'Create them?',
+    initialValue: false,
+  })
+
+  if (prompts.isCancel(confirmed) || !confirmed) {
+    prompts.cancel('Nothing was pushed.')
+    process.exitCode = 1
+
+    return false
+  }
+
+  return true
+}
 
 type ListMandatesCommandOptions = {
   apiKey: string

@@ -18,15 +18,22 @@ const mockPush = mock()
 const mockCheck = mock()
 const mockSpecify = mock()
 const mockOpen = mock()
+const mockList = mock()
+const mockConfirm = mock()
 
 mock.module('../../mandates', () => ({
   MandateRejectedError,
   pushMandates: mockPush,
   checkMandates: mockCheck,
   specifyMandates: mockSpecify,
-  listMandates: mock(),
+  listMandates: mockList,
 }))
 mock.module('open', () => ({ default: mockOpen }))
+mock.module('@clack/prompts', () => ({
+  confirm: mockConfirm,
+  isCancel: () => false,
+  cancel: () => {},
+}))
 
 const { pushMandatesEntrypoint } = await import('./mandates')
 
@@ -60,10 +67,19 @@ const refusal = () =>
     )
   )
 
+const workspaceId = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
+
 describe('pushMandatesEntrypoint', () => {
   const env = { ...process.env }
+  const isTTY = process.stdin.isTTY
 
   beforeEach(() => {
+    // The mandate being pushed is one the workspace already has.
+    mockSpecify.mockReturnValue([
+      { workspaceId, ref: 'treasury', label: 'Treasury' },
+    ])
+    mockList.mockResolvedValue([{ ref: 'treasury', label: 'Treasury' }])
+
     for (const name of [
       'ZODIAC_SOURCE',
       'ZODIAC_COMMIT',
@@ -78,6 +94,9 @@ describe('pushMandatesEntrypoint', () => {
   afterEach(() => {
     process.env = { ...env }
     process.exitCode = 0
+    process.stdin.isTTY = isTTY
+    mockList.mockReset()
+    mockConfirm.mockReset()
     mockPush.mockReset()
     mockCheck.mockReset()
     mockSpecify.mockReset()
@@ -186,7 +205,6 @@ describe('pushMandatesEntrypoint', () => {
   })
 
   it('prints a dry run and has Zodiac check it', async () => {
-    mockSpecify.mockReturnValue([{ ref: 'treasury' }])
     mockCheck.mockResolvedValue(undefined)
     const log = spyOn(console, 'log').mockImplementation(() => {})
     const error = spyOn(console, 'error').mockImplementation(() => {})
@@ -199,7 +217,11 @@ describe('pushMandatesEntrypoint', () => {
       })
 
       expect(log).toHaveBeenCalledWith(
-        JSON.stringify([{ ref: 'treasury' }], null, 2)
+        JSON.stringify(
+          [{ workspaceId, ref: 'treasury', label: 'Treasury' }],
+          null,
+          2
+        )
       )
       expect(mockCheck).toHaveBeenCalledWith(
         { treasury: 'treasury' },
@@ -216,7 +238,6 @@ describe('pushMandatesEntrypoint', () => {
   })
 
   it('only prints a dry run without an API key', async () => {
-    mockSpecify.mockReturnValue([])
     const project = createProject()
     writeFileSync(project.config, 'export default {}\n')
     delete process.env.ZODIAC_API_KEY
@@ -234,5 +255,105 @@ describe('pushMandatesEntrypoint', () => {
       log.mockRestore()
       warn.mockRestore()
     }
+  })
+
+  describe('when the push would create a mandate', () => {
+    beforeEach(() => {
+      mockSpecify.mockReturnValue([
+        { workspaceId, ref: 'mainTreasury', label: 'Treasury' },
+      ])
+      mockPush.mockResolvedValue([])
+    })
+
+    it('asks first, pointing out a mandate it may have been renamed from', async () => {
+      process.stdin.isTTY = true
+      mockConfirm.mockResolvedValue(true)
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        await pushMandatesEntrypoint({ ...createProject(), ...origin })
+
+        expect(mockList).toHaveBeenCalledWith(workspaceId, {
+          apiKey: 'zodiac_from_config',
+        })
+        expect(error).toHaveBeenCalledWith(
+          [
+            'This push creates a new mandate:',
+            '  • mainTreasury ("Treasury")',
+            '    The mandate treasury is labelled "Treasury" too. If you renamed its export, declare `ref: \'treasury\'` to update it instead.',
+          ].join('\n')
+        )
+        expect(mockPush).toHaveBeenCalled()
+      } finally {
+        error.mockRestore()
+      }
+    })
+
+    it('pushes nothing when told not to create it', async () => {
+      process.stdin.isTTY = true
+      mockConfirm.mockResolvedValue(false)
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        await pushMandatesEntrypoint({ ...createProject(), ...origin })
+
+        expect(mockPush).not.toHaveBeenCalled()
+        expect(process.exitCode).toBe(1)
+      } finally {
+        error.mockRestore()
+      }
+    })
+
+    it('refuses to create it without a terminal to ask in', async () => {
+      process.stdin.isTTY = false
+
+      expect(
+        pushMandatesEntrypoint({ ...createProject(), ...origin })
+      ).rejects.toThrow('Pass --yes to create it')
+      expect(mockConfirm).not.toHaveBeenCalled()
+      expect(mockPush).not.toHaveBeenCalled()
+    })
+
+    it('creates it without asking when told to', async () => {
+      process.stdin.isTTY = false
+
+      await pushMandatesEntrypoint({ ...createProject(), ...origin, yes: true })
+
+      expect(mockConfirm).not.toHaveBeenCalled()
+      expect(mockPush).toHaveBeenCalled()
+    })
+
+    it('says so on a dry run, without asking', async () => {
+      process.stdin.isTTY = true
+      mockCheck.mockResolvedValue(undefined)
+      const log = spyOn(console, 'log').mockImplementation(() => {})
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        await pushMandatesEntrypoint({
+          ...createProject(),
+          ...origin,
+          dryRun: true,
+        })
+
+        expect(error).toHaveBeenCalledWith(
+          expect.stringContaining('This push creates a new mandate:')
+        )
+        expect(mockConfirm).not.toHaveBeenCalled()
+      } finally {
+        log.mockRestore()
+        error.mockRestore()
+      }
+    })
+  })
+
+  it('asks nothing when every mandate exists', async () => {
+    mockPush.mockResolvedValue([])
+    process.stdin.isTTY = true
+
+    await pushMandatesEntrypoint({ ...createProject(), ...origin })
+
+    expect(mockConfirm).not.toHaveBeenCalled()
+    expect(mockPush).toHaveBeenCalled()
   })
 })
