@@ -458,6 +458,11 @@ Zodiac refused the constellation "Production". Some policies of this constellati
 
 ## Mandate API
 
+> [!WARNING]
+> Mandates are not production ready. Their API, the CLI commands and what
+> Zodiac stores for them will change in breaking ways, without notice and
+> without a major version bump. Do not rely on them yet.
+
 A mandate says how the vaults of a workspace are meant to be invested: the
 sleeves it is split into, the classes of assets each sleeve holds and the share
 each class is planned to take, and the tokens that belong to each class. Pushing
