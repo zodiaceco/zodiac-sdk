@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.12.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.11.2...v2.12.0) (2026-12-04)
+
+
+### Features
+
+* **cli:** have Zodiac check a dry run ([#110](https://github.com/zodiaceco/zodiac-sdk/issues/110)) ([fedc926](https://github.com/zodiaceco/zodiac-sdk/commit/fedc926b7e8ca3fde7d0da8106195e9b782ae9b6))
+* make it possible to also create organization tokens with the CLI ([#112](https://github.com/zodiaceco/zodiac-sdk/issues/112)) ([05e0a7b](https://github.com/zodiaceco/zodiac-sdk/commit/05e0a7b526824a4382fa54e01882864e024ea821))
+* manage mandates from the SDK and CLI ([#114](https://github.com/zodiaceco/zodiac-sdk/issues/114)) ([8b83b12](https://github.com/zodiaceco/zodiac-sdk/commit/8b83b12481d4403544fb2c84cd7a1868c12d01ee))
+
+
+### Bug Fixes
+
+* **cli:** only show success in the browser once the key is saved ([#113](https://github.com/zodiaceco/zodiac-sdk/issues/113)) ([fe81b0b](https://github.com/zodiaceco/zodiac-sdk/commit/fe81b0b5d037dda416ed58ebfa682753f0d597e3))
+* **cli:** quote numeric-looking keys that don't read back as themselves ([#108](https://github.com/zodiaceco/zodiac-sdk/issues/108)) ([22a2628](https://github.com/zodiaceco/zodiac-sdk/commit/22a26283ebeff6665fb3fc0009c41e845684b4d3))
+
 ## [2.11.2](https://github.com/zodiaceco/zodiac-sdk/compare/v2.11.1...v2.11.2) (2026-11-12)
 
 
