@@ -3,6 +3,7 @@ import { config as loadDotenv } from 'dotenv'
 import { checkForUpdate, ownVersion } from './checkForUpdate'
 import { create } from './commands/create'
 import { init } from './commands/init'
+import { initGitHub } from './commands/initGitHub'
 import {
   listMandatesCommand,
   pushMandatesEntrypoint,
@@ -15,10 +16,20 @@ import { loadConfig, loadProjectConfig } from './config'
 // Load `.env` from the current working directory before reading any env vars.
 loadDotenv({ quiet: true })
 
+/** CI has no browser to open review pages in. */
+const isCI = () => Boolean(process.env.CI)
+
 const loadConfigOrInit = (configPath: string) =>
   loadConfig(configPath, {
     createIfMissing: true,
     onMissingKey: async (rootDir) => {
+      // Authorizing takes someone at a browser, which CI or a pipe has not.
+      if (process.stdin.isTTY !== true) {
+        throw new Error(
+          'No Zodiac API key found. Set ZODIAC_API_KEY, or run `zodiac init` in a terminal to mint one. In a GitHub workflow, give the job `permissions: id-token: write` and set `organizationId` in zodiac.config.ts instead, to use its OIDC token (`zodiac init github`).'
+        )
+      }
+
       console.log(
         'No ZODIAC_API_KEY found. Starting authorization to mint one for this directory…'
       )
@@ -106,7 +117,10 @@ export const run = async (argv: string[] = process.argv) => {
       '[entrypoint]',
       'module exporting the nodes (default: constellation/index.ts in the project root)'
     )
-    .option('--no-open', 'do not open the review pages in a browser')
+    .option(
+      '--no-open',
+      'do not open the review pages in a browser (never opened in CI)'
+    )
     .option(
       '--dry-run',
       'print what would be pushed and have Zodiac check it, without storing anything (prints only, without an API key)'
@@ -123,7 +137,7 @@ export const run = async (argv: string[] = process.argv) => {
       ) => {
         await pushEntrypoint({
           entrypoint,
-          openInBrowser: opts.open,
+          openInBrowser: opts.open && !isCI(),
           config: cmd.optsWithGlobals().config,
           source: opts.source,
           dryRun: opts.dryRun,
@@ -146,7 +160,10 @@ export const run = async (argv: string[] = process.argv) => {
       '[entrypoint]',
       'module exporting the mandates (default: mandates/index.ts in the project root)'
     )
-    .option('--no-open', 'do not open the review pages in a browser')
+    .option(
+      '--no-open',
+      'do not open the review pages in a browser (never opened in CI)'
+    )
     .option(
       '--dry-run',
       'print what would be pushed and have Zodiac check it, without storing anything (prints only, without an API key)'
@@ -177,7 +194,7 @@ export const run = async (argv: string[] = process.argv) => {
       ) => {
         await pushMandatesEntrypoint({
           entrypoint,
-          openInBrowser: opts.open,
+          openInBrowser: opts.open && !isCI(),
           config: cmd.optsWithGlobals().config,
           source: opts.source,
           commit: opts.commit,
@@ -214,15 +231,46 @@ export const run = async (argv: string[] = process.argv) => {
   program
     .command('init')
     .description(
-      'Re-authorize this directory / mint a new API key (run automatically by `pull` on first use).'
+      'Re-authorize this directory / mint a new API key (run automatically by `pull` on first use). `zodiac init github` instead sets up a GitHub workflow that pushes the mandates without an API key.'
+    )
+    .argument(
+      '[provider]',
+      '`github` to push from GitHub Actions with its OIDC token'
     )
     .option(
       '--app-url <url>',
       'Override the Zodiac app URL (defaults to ZODIAC_APP_URL or app.zodiac.eco)'
     )
-    .action(async (opts) => {
-      await init({ appUrl: opts.appUrl })
-    })
+    .option(
+      '--organization <id>',
+      'github: the organization the workflow pushes to (default: the one `pull-org` pulled, or the API key belongs to)'
+    )
+    .option('--force', 'github: replace an existing workflow without asking')
+    .action(
+      async (
+        provider: string | undefined,
+        opts: { appUrl?: string; organization?: string; force?: boolean },
+        cmd
+      ) => {
+        if (provider == null) {
+          await init({ appUrl: opts.appUrl })
+          return
+        }
+
+        if (provider !== 'github') {
+          throw new Error(
+            `Unknown provider "${provider}". Only \`zodiac init github\` is supported.`
+          )
+        }
+
+        await initGitHub({
+          appUrl: opts.appUrl,
+          organizationId: opts.organization,
+          force: opts.force,
+          configPath: cmd.optsWithGlobals().config,
+        })
+      }
+    )
 
   await program.parseAsync(argv)
 }

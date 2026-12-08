@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -12,6 +12,7 @@ import { join } from 'node:path'
 
 const APP_URL = 'https://app.example.test'
 const EXCHANGE_URL = `${APP_URL}/cli/auth/exchange`
+const ORGANIZATION_URL = `${APP_URL}/api/v1/organization`
 
 // Capture the URL `open` is called with so we can drive the callback ourselves.
 let capturedUrl: string | null = null
@@ -58,6 +59,12 @@ type ExchangeStub = (body: { code: string; code_verifier: string }) => {
 const stubExchange = (handler: ExchangeStub) => {
   const realFetch = originalFetch
   globalThis.fetch = (async (input, init) => {
+    // The organization the minted key belongs to.
+    if (input === ORGANIZATION_URL) {
+      return new Response(JSON.stringify({ id: 'org-1', name: 'Acme' }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     // Only intercept the exchange call — pass everything else (including
     // the test's own loopback fetches) through to the real fetch.
     if (input !== EXCHANGE_URL) {
@@ -120,13 +127,34 @@ describe('init', () => {
       `${ENV_HEADER}ZODIAC_API_KEY=zodiac_test-key-1\nZODIAC_API_URL=${APP_URL}/api/v1\n`
     )
 
-    // First-run scaffolding: stub zodiac.config.ts dropped at rootDir.
+    // First-run scaffolding: stub zodiac.config.ts dropped at rootDir,
+    // naming the organization of the key.
     const configContents = readFileSync(
       join(tmpDir, 'zodiac.config.ts'),
       'utf8'
     )
     expect(configContents).toContain('defineConfig')
     expect(configContents).toContain('contracts')
+    expect(configContents).toContain('organizationId: "org-1",')
+  })
+
+  it('names the organization in a stub nobody edited yet', async () => {
+    mkdirSync(tmpDir, { recursive: true })
+    const { ensureConfigStub } = await import('../config')
+    ensureConfigStub(join(tmpDir, 'zodiac.config.ts'))
+
+    stubExchange(() => ({ status: 200, body: { key: 'zodiac_key' } }))
+
+    const { init } = await import('./init')
+    const initPromise = init({ rootDir: tmpDir, appUrl: APP_URL })
+
+    const { callbackUrl, state } = await waitForCapturedUrl()
+    await fetch(`${callbackUrl}?code=ok&state=${state}`)
+    await initPromise
+
+    expect(readFileSync(join(tmpDir, 'zodiac.config.ts'), 'utf8')).toContain(
+      'organizationId: "org-1",'
+    )
   })
 
   it('does not overwrite an existing zodiac.config.ts', async () => {
@@ -139,15 +167,26 @@ describe('init', () => {
 
     stubExchange(() => ({ status: 200, body: { key: 'zodiac_keep' } }))
 
-    const { init } = await import('./init')
-    const initPromise = init({ rootDir: tmpDir, appUrl: APP_URL })
+    const log = spyOn(console, 'log')
 
-    const { callbackUrl, state } = await waitForCapturedUrl()
-    await fetch(`${callbackUrl}?code=ok&state=${state}`)
-    await initPromise
+    try {
+      const { init } = await import('./init')
+      const initPromise = init({ rootDir: tmpDir, appUrl: APP_URL })
 
-    const after = readFileSync(join(tmpDir, 'zodiac.config.ts'), 'utf8')
-    expect(after).toBe('// user-edited config')
+      const { callbackUrl, state } = await waitForCapturedUrl()
+      await fetch(`${callbackUrl}?code=ok&state=${state}`)
+      await initPromise
+
+      const after = readFileSync(join(tmpDir, 'zodiac.config.ts'), 'utf8')
+      expect(after).toBe('// user-edited config')
+
+      // It says what to add instead.
+      expect(log.mock.calls.flat().join('\n')).toContain(
+        'organizationId: "org-1",'
+      )
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('rejects callbacks with a wrong state and keeps waiting', async () => {

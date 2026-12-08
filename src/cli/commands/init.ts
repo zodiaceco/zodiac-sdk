@@ -8,7 +8,8 @@ import {
 } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import open from 'open'
-import { ensureConfigStub } from '../config'
+import { OrganizationApiClient } from '../../api'
+import { ensureConfigStub, recordOrganizationId } from '../config'
 import { type Html, html } from '../html'
 import { findProjectRoot } from '../projectRoot'
 
@@ -105,8 +106,19 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
   console.log(`✅ API key written to ${envPath}`)
 
   const configPath = join(rootDir, 'zodiac.config.ts')
-  if (ensureConfigStub(configPath)) {
-    console.log(`✅ Created ${configPath}`)
+
+  try {
+    const { id } = await new OrganizationApiClient({ apiKey }).getOrganization()
+    recordOrganizationId(configPath, id)
+  } catch (error) {
+    // The key works without it: only pushing from GitHub needs the org.
+    console.warn(
+      `warning: could not look up the organization of the key, so ${configPath} does not name it (${error instanceof Error ? error.message : String(error)}).`
+    )
+
+    if (ensureConfigStub(configPath)) {
+      console.log(`✅ Created ${configPath}`)
+    }
   }
 
   return apiKey

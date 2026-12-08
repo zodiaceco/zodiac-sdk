@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import {
   existsSync,
   mkdirSync,
@@ -9,7 +9,16 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ensureConfigStub, loadConfig, loadProjectConfig } from './config'
+
+const mockExchange = mock()
+let inWorkflow = true
+mock.module('../api/oidc', () => ({
+  exchangeGitHubOidcToken: mockExchange,
+  canRequestGitHubIdToken: () => inWorkflow,
+}))
+
+const { ensureConfigStub, loadConfig, loadProjectConfig } =
+  await import('./config')
 
 const ENV_KEY = 'ZODIAC_API_KEY'
 
@@ -191,6 +200,89 @@ describe('loadConfig', () => {
     // macOS: tmpdir() lives under /var (symlink), process.cwd() canonicalizes
     // to /private/var; compare via realpath so we don't get false negatives.
     expect(config.rootDir).toBe(realpathSync(tmpDir))
+  })
+})
+
+describe('loadConfig in a GitHub workflow', () => {
+  const proven = {
+    source: 'https://github.com/gnosisguild/treasury',
+    commit: 'def456',
+  }
+
+  beforeEach(() => {
+    process.env.ZODIAC_ORGANIZATION_ID = 'org-1'
+    mockExchange.mockResolvedValue({
+      token: 'zodiac_oidc_token',
+      expiresAt: '2026-12-08T12:00:00.000Z',
+      ...proven,
+    })
+  })
+
+  afterEach(() => {
+    delete process.env.ZODIAC_ORGANIZATION_ID
+    mockExchange.mockReset()
+    inWorkflow = true
+  })
+
+  it('exchanges it for the organization the config names', async () => {
+    delete process.env.ZODIAC_ORGANIZATION_ID
+    writeConfig(`{ organizationId: 'org-config' }`)
+
+    const config = await loadConfig('zodiac.config.ts')
+
+    expect(mockExchange).toHaveBeenCalledWith({ organizationId: 'org-config' })
+    expect(config.apiKey).toBe('zodiac_oidc_token')
+  })
+
+  it('looks for an API key outside a workflow that may request a token', async () => {
+    inWorkflow = false
+    writeConfig(`{ organizationId: 'org-config' }`)
+
+    await expect(loadConfig('zodiac.config.ts')).rejects.toThrow(
+      /No Zodiac API key found/
+    )
+    expect(mockExchange).not.toHaveBeenCalled()
+  })
+
+  it('exchanges the OIDC token of the organization when no API key is set', async () => {
+    writeConfig('{}')
+
+    const config = await loadConfig('zodiac.config.ts')
+
+    expect(mockExchange).toHaveBeenCalledWith({ organizationId: 'org-1' })
+    expect(config.apiKey).toBe('zodiac_oidc_token')
+    expect(config.provenance).toEqual(proven)
+  })
+
+  it('exchanges it once per run', async () => {
+    // One the tests before have not exchanged for already.
+    process.env.ZODIAC_ORGANIZATION_ID = 'org-2'
+    writeConfig('{}')
+
+    await loadConfig('zodiac.config.ts')
+    await loadConfig('zodiac.config.ts')
+
+    expect(mockExchange).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefers a set API key', async () => {
+    process.env[ENV_KEY] = 'zodiac_from-env'
+    writeConfig('{}')
+
+    const config = await loadConfig('zodiac.config.ts')
+
+    expect(mockExchange).not.toHaveBeenCalled()
+    expect(config.apiKey).toBe('zodiac_from-env')
+    expect(config.provenance).toBeUndefined()
+  })
+
+  it('looks for an API key only when told not to use the token', async () => {
+    writeConfig('{}')
+
+    await expect(
+      loadConfig('zodiac.config.ts', { oidc: false })
+    ).rejects.toThrow(/No Zodiac API key found/)
+    expect(mockExchange).not.toHaveBeenCalled()
   })
 })
 

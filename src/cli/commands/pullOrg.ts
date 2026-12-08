@@ -75,10 +75,13 @@ export const pullOrg = async (config: ResolvedConfig) => {
     apiKey: config.apiKey,
   })
 
-  const [users, workspaceAccounts] = await Promise.all([
+  const [{ id, name }, users, workspaceAccounts] = await Promise.all([
+    orgClient.getOrganization(),
     orgClient.listUsers(),
     orgClient.listAccounts(),
   ])
+  // Named by the workflows that push with an OIDC token instead of a key.
+  const organization = { id, name }
 
   // Group accounts by type and then by chain into separate bracket-access
   // namespaces: `safes[chain]`, `rolesMods[chain]`, `delays[chain]`. This way
@@ -192,12 +195,13 @@ export const pullOrg = async (config: ResolvedConfig) => {
   )
 
   // What TypeScript emits for `export const users = { … } as const` and the
-  // same for `accounts`, written out directly so that the CLI needs no
+  // same for `organization` and `accounts`, written out directly so that the CLI needs no
   // compiler.
   writeFileSync(
     join(outDir, 'index.js'),
     `"use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.organization = ${toSource(organization, 'value')};
 exports.users = ${toSource(usersRecord, 'value')};
 exports.accounts = ${toSource(accountsRecord, 'value')};
 `
@@ -208,10 +212,12 @@ exports.accounts = ${toSource(accountsRecord, 'value')};
   // automatically.
   writeFileSync(
     join(outDir, 'index.d.ts'),
-    `export declare const users: ${toSource(usersRecord, 'type')};
+    `export declare const organization: ${toSource(organization, 'type')};
+export declare const users: ${toSource(usersRecord, 'type')};
 export declare const accounts: ${toSource(accountsRecord, 'type')};
 declare global {
   interface ZodiacGeneratedCodegen {
+    organization: typeof organization;
     users: typeof users;
     accounts: typeof accounts;
   }

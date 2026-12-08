@@ -43,6 +43,8 @@ export type AccountsByChain = { readonly [chain in ChainId]?: AccountsByLabel }
 
 /** Shape of the codegen data produced by `zodiac pull-org`. */
 export type CodegenData = {
+  /** The org pulled from. Missing from what older versions pulled. */
+  organization?: { readonly id: UUID; readonly name: string }
   users: Readonly<Record<string, User>>
   accounts: Readonly<Record<string, WorkspaceAccounts>>
 }

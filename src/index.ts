@@ -10,6 +10,8 @@ export type {
   TargetPermission,
 } from './allow'
 export { allow } from './allow/project'
+export { exchangeGitHubOidcToken } from './api/oidc'
+export type { GitHubOidcOptions } from './api/oidc'
 export {
   ConstellationRejectedError,
   constellation,

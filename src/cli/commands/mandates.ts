@@ -13,7 +13,7 @@ import {
   specifyMandates,
   type MandateOrigin,
 } from '../../mandates'
-import { loadConfig, loadProjectConfig } from '../config'
+import { loadConfig, loadProjectConfig, type Provenance } from '../config'
 import { loadModule } from '../loadModule'
 import { findCommit, findSource } from '../source'
 
@@ -88,19 +88,28 @@ export const pushMandatesEntrypoint = async ({
       )
     }
 
-    const origin = await resolveOrigin(dirname(entrypointPath), {
-      source,
-      commit,
-    })
-
     if (dryRun) {
+      const origin = await resolveOrigin(dirname(entrypointPath), {
+        source,
+        commit,
+      })
+
       console.log(JSON.stringify(specifyMandates(mandates, origin), null, 2))
 
-      await checkProject(mandates, { configPath, origin })
+      await checkProject(mandates, {
+        configPath,
+        origin,
+        requested: { source, commit },
+      })
       return
     }
 
-    const { apiKey } = await loadConfig(configPath)
+    const { apiKey, provenance } = await loadConfig(configPath)
+
+    const origin =
+      provenance == null
+        ? await resolveOrigin(dirname(entrypointPath), { source, commit })
+        : provenOrigin(provenance, { source, commit })
 
     const created = await findCreated(mandates, origin, apiKey)
 
@@ -177,35 +186,70 @@ const resolveOrigin = async (
 }
 
 /**
+ * A workflow's OIDC token proves the repository and commit it runs for, and
+ * Zodiac refuses a mandate that names others. One asked for that differs is
+ * refused here already, rather than after loading everything.
+ */
+const provenOrigin = (
+  provenance: Provenance,
+  { source, commit }: Partial<MandateOrigin>
+): MandateOrigin => {
+  if (source != null && source !== provenance.source) {
+    throw new Error(
+      `The source ${source} is not ${provenance.source}, which the workflow's OIDC token proves the mandates come from. Leave out --source (and ZODIAC_SOURCE) when pushing from a workflow.`
+    )
+  }
+
+  if (commit != null && commit !== provenance.commit) {
+    throw new Error(
+      `The commit ${commit} is not ${provenance.commit}, which the workflow's OIDC token proves the mandates come from. Leave out --commit (and ZODIAC_COMMIT) when pushing from a workflow.`
+    )
+  }
+
+  return provenance
+}
+
+/**
  * Has Zodiac check what a dry run printed, the same way a push would be
  * checked. Status goes to stderr, so the printed payload can still be piped
  * on. A missing API key skips the check rather than failing.
  */
 const checkProject = async (
   mandates: Parameters<typeof checkMandates>[0],
-  { configPath, origin }: { configPath?: string; origin: MandateOrigin }
+  {
+    configPath,
+    origin: resolvedOrigin,
+    requested,
+  }: {
+    configPath?: string
+    /** What was printed: the origin asked for, or found in the checkout. */
+    origin: MandateOrigin
+    /** The origin asked for with `--source` and `--commit`. */
+    requested: Partial<MandateOrigin>
+  }
 ) => {
-  const apiKey = await loadConfig(configPath, {
+  const config = await loadConfig(configPath, {
     onMissingKey: async () => {
       throw new MissingApiKeyError()
     },
-  }).then(
-    (config) => config.apiKey,
-    (error: unknown) => {
-      if (error instanceof MissingApiKeyError) {
-        return null
-      }
-
-      throw error
+  }).catch((error: unknown) => {
+    if (error instanceof MissingApiKeyError) {
+      return null
     }
-  )
 
-  if (apiKey == null) {
+    throw error
+  })
+
+  if (config == null) {
     console.warn(
       'warning: not checked by Zodiac, as no API key was found. Set ZODIAC_API_KEY or run `zodiac init` to have dry runs checked.'
     )
     return
   }
+
+  const { apiKey, provenance } = config
+  const origin =
+    provenance == null ? resolvedOrigin : provenOrigin(provenance, requested)
 
   const created = await findCreated(mandates, origin, apiKey)
 

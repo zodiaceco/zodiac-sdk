@@ -1,6 +1,7 @@
 import { config as loadDotenv } from 'dotenv'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'path'
+import { canRequestGitHubIdToken, exchangeGitHubOidcToken } from '../api/oidc'
 import { CONFIG_EXTENSIONS } from '../paths'
 import { loadModule } from './loadModule'
 import { findProjectRoot } from './projectRoot'
@@ -19,6 +20,15 @@ export interface ZodiacConfig {
    * the env var from inside the config file.
    */
   apiKey?: `zodiac_${string}`
+  /**
+   * The Zodiac org this project belongs to. A GitHub workflow names it to
+   * exchange its OIDC token for a token of the org, which works once the org
+   * trusts the repository as a publisher.
+   *
+   * Written by `zodiac init` along with a new config. `ZODIAC_ORGANIZATION_ID`
+   * overrides it.
+   */
+  organizationId?: string
   /**
    * Contracts the `allow` kit should know about, keyed by chain prefix.
    * Nested objects are allowed for grouping related addresses.
@@ -39,7 +49,20 @@ export interface ProjectConfig extends Omit<ZodiacConfig, 'apiKey'> {
 
 /** User-provided config plus the resolved API key + project root. */
 export interface ResolvedConfig extends ProjectConfig {
+  /** An API key, or the token a GitHub workflow exchanged its OIDC token for. */
   apiKey: `zodiac_${string}`
+  /**
+   * Where the code that runs comes from, as proven by the GitHub workflow
+   * run whose OIDC token `apiKey` was exchanged for. Only set then.
+   */
+  provenance?: Provenance
+}
+
+export type Provenance = {
+  /** The web page of the repository the workflow runs for. */
+  source: string
+  /** The commit the workflow runs for. */
+  commit: string
 }
 
 /**
@@ -50,6 +73,7 @@ export interface ResolvedConfig extends ProjectConfig {
  */
 type DefineConfigInput = {
   apiKey?: `zodiac_${string}`
+  organizationId?: string
   contracts?: Record<string, unknown>
   abisDir?: string
 }
@@ -77,10 +101,11 @@ const CONFIG_BASENAME = 'zodiac.config'
 
 const DEFAULT_CONFIG_PATH = `${CONFIG_BASENAME}.ts`
 
-const CONFIG_STUB = `import { defineConfig } from "@zodiaceco/sdk/cli/config";
+const configStub = (organizationId?: string) =>
+  `import { defineConfig } from "@zodiaceco/sdk/cli/config";
 
 export default defineConfig({
-  contracts: {
+${organizationId == null ? '' : `  ${organizationIdLine(organizationId)}\n`}  contracts: {
     // Add contracts the \`allow\` kit should know about, keyed by chain prefix.
     // Run \`zodiac pull-contracts\` after editing.
     //
@@ -106,6 +131,13 @@ type LoadConfigOptions = {
    * works without the user having to scaffold the file themselves.
    */
   createIfMissing?: boolean
+  /**
+   * Without an API key, exchange the OIDC token of the GitHub workflow this
+   * runs in for a token of the config's `organizationId` (or
+   * `ZODIAC_ORGANIZATION_ID`). Turn it off for what that token cannot do.
+   * @default true
+   */
+  oidc?: boolean
 }
 
 /**
@@ -114,8 +146,40 @@ type LoadConfigOptions = {
  */
 export const ensureConfigStub = (absolutePath: string): boolean => {
   if (existsSync(absolutePath)) return false
-  writeFileSync(absolutePath, CONFIG_STUB, 'utf8')
+  writeFileSync(absolutePath, configStub(), 'utf8')
   return true
+}
+
+const organizationIdLine = (organizationId: string) =>
+  `organizationId: ${JSON.stringify(organizationId)},`
+
+/**
+ * Records the org in the config at `absolutePath`: writes a new config with
+ * it, or replaces a stub nobody has edited yet. A config someone wrote is
+ * theirs to change, so for one that does not name the org yet this prints
+ * the line to add.
+ */
+export const recordOrganizationId = (
+  absolutePath: string,
+  organizationId: string
+): void => {
+  const contents = existsSync(absolutePath)
+    ? readFileSync(absolutePath, 'utf8')
+    : null
+
+  if (contents == null || contents === configStub()) {
+    writeFileSync(absolutePath, configStub(organizationId), 'utf8')
+    console.log(
+      `✅ ${contents == null ? 'Created' : 'Updated'} ${absolutePath}`
+    )
+    return
+  }
+
+  if (contents.includes(organizationId)) return
+
+  console.log(
+    `Add your organization to ${absolutePath}, so that GitHub workflows can push to it:\n\n  ${organizationIdLine(organizationId)}\n`
+  )
 }
 
 /**
@@ -160,9 +224,9 @@ export async function loadConfig(
   // from a subdirectory would not have loaded. Variables already set win.
   loadDotenv({ path: resolve(rootDir, '.env'), quiet: true })
 
-  const apiKey = await resolveApiKey(config, rootDir, options)
+  const credential = await resolveCredential(config, rootDir, options)
 
-  return { ...config, apiKey, rootDir }
+  return { ...config, ...credential, rootDir }
 }
 
 const readConfig = async (
@@ -196,10 +260,58 @@ const readConfig = async (
   return { config, rootDir: dirname(absolutePath) }
 }
 
+const resolveCredential = async (
+  config: ZodiacConfig,
+  rootDir: string,
+  { onMissingKey, oidc = true }: LoadConfigOptions
+): Promise<Pick<ResolvedConfig, 'apiKey' | 'provenance'>> => {
+  const organizationId =
+    process.env.ZODIAC_ORGANIZATION_ID || config.organizationId
+
+  // An API key set on purpose wins over the workflow's identity, and outside
+  // a workflow there is none.
+  if (
+    config.apiKey != null ||
+    process.env.ZODIAC_API_KEY ||
+    !oidc ||
+    !organizationId ||
+    !canRequestGitHubIdToken()
+  ) {
+    return { apiKey: await resolveApiKey(config, rootDir, onMissingKey) }
+  }
+
+  const { token, source, commit } = await exchangeOidcTokenOnce(organizationId)
+
+  return { apiKey: token, provenance: { source, commit } }
+}
+
+let exchanged:
+  | { key: string; result: ReturnType<typeof exchangeGitHubOidcToken> }
+  | undefined
+
+/**
+ * GitHub's OIDC token can be exchanged only once, and what it is exchanged
+ * for lasts longer than a CLI run, so a run exchanges it once.
+ */
+const exchangeOidcTokenOnce = (organizationId: string) => {
+  const key = `${process.env.ZODIAC_API_URL ?? ''} ${organizationId}`
+
+  if (exchanged?.key !== key) {
+    const result = exchangeGitHubOidcToken({ organizationId })
+    // A failed exchange is not kept, so that a retry asks again.
+    result.catch(() => {
+      if (exchanged?.result === result) exchanged = undefined
+    })
+    exchanged = { key, result }
+  }
+
+  return exchanged.result
+}
+
 const resolveApiKey = async (
   config: ZodiacConfig,
   rootDir: string,
-  { onMissingKey }: LoadConfigOptions
+  onMissingKey: LoadConfigOptions['onMissingKey']
 ): Promise<`zodiac_${string}`> => {
   if (config.apiKey != null) {
     if (!isApiKey(config.apiKey)) {
@@ -222,7 +334,7 @@ const resolveApiKey = async (
 
   if (onMissingKey == null) {
     throw new Error(
-      'No Zodiac API key found. Set ZODIAC_API_KEY in your environment, or run `zodiac init` to generate one.'
+      'No Zodiac API key found. Set ZODIAC_API_KEY in your environment, or run `zodiac init` to generate one. In a GitHub workflow, give the job `permissions: id-token: write` and set `organizationId` in zodiac.config.ts instead, to use its OIDC token (`zodiac init github`).'
     )
   }
 
