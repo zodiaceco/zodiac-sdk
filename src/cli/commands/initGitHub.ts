@@ -9,7 +9,7 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
-import { OrganizationApiClient } from '../../api'
+import { ApiRequestError, OrganizationApiClient } from '../../api'
 import { CONFIG_EXTENSIONS, resolveZodiacDir } from '../../paths'
 import { loadConfig, loadProjectConfig, recordOrganizationId } from '../config'
 import { findProjectRoot } from '../projectRoot'
@@ -57,13 +57,16 @@ export const initGitHub = async (
 
   const repository = await findGitHubRepository(rootDir)
   const configPath = findConfigPath(rootDir, options.configPath)
-  const organization = await findOrganization(rootDir, configPath, options)
   const appUrl = (
     options.appUrl ??
     process.env.ZODIAC_APP_URL ??
     appUrlOf(process.env.ZODIAC_API_URL) ??
     DEFAULT_APP_URL
   ).replace(/\/$/, '')
+  const organization = await findOrganization(rootDir, configPath, {
+    ...options,
+    appUrl,
+  })
 
   const workflowPath = join(gitRoot, WORKFLOW_PATH)
 
@@ -135,7 +138,7 @@ const findConfigPath = (rootDir: string, configPath?: string) => {
 const findOrganization = async (
   rootDir: string,
   configPath: string,
-  { organizationId }: InitGitHubOptions
+  { organizationId, appUrl }: InitGitHubOptions & { appUrl: string }
 ): Promise<Organization> => {
   if (organizationId != null) {
     return { id: organizationId }
@@ -170,11 +173,28 @@ const findOrganization = async (
         'No ZODIAC_API_KEY found. Starting authorization to look up your organization…'
       )
 
-      return init({ rootDir: root })
+      return init({ rootDir: root, appUrl })
     },
   })
 
-  return new OrganizationApiClient({ apiKey }).getOrganization()
+  const apiUrl = `${appUrl}/api/v1`
+
+  try {
+    return await new OrganizationApiClient({
+      apiKey,
+      baseUrl: apiUrl,
+    }).getOrganization()
+  } catch (error) {
+    // Zodiac answers so for any key it does not know, so that no answer
+    // confirms one exists.
+    if (error instanceof ApiRequestError && error.status === 404) {
+      throw new Error(
+        `${apiUrl} does not know the API key of this project, so it cannot tell its organization. The key may belong to another app, or have been revoked. Run \`zodiac init --app-url ${appUrl}\` to mint one there, or pass --organization <id>.`
+      )
+    }
+
+    throw error
+  }
 }
 
 const readPulledOrganization = (rootDir: string): Organization | undefined => {

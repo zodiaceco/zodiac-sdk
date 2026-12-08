@@ -108,7 +108,10 @@ export const init = async (options: InitOptions = {}): Promise<string> => {
   const configPath = join(rootDir, 'zodiac.config.ts')
 
   try {
-    const { id } = await new OrganizationApiClient({ apiKey }).getOrganization()
+    const { id } = await new OrganizationApiClient({
+      apiKey,
+      baseUrl: apiUrl,
+    }).getOrganization()
     recordOrganizationId(configPath, id)
   } catch (error) {
     // The key works without it: only pushing from GitHub needs the org.
