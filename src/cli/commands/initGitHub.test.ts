@@ -22,9 +22,12 @@ import { join } from 'node:path'
 
 const mockGetOrganization = mock()
 
+const { ApiRequestError } = await import('../../api/handleApiError')
+
 mock.module('../../api', () => ({
+  ApiRequestError,
   OrganizationApiClient: class {
-    constructor(readonly options: { apiKey: string }) {}
+    constructor(readonly options: { apiKey: string; baseUrl?: string }) {}
     getOrganization() {
       return mockGetOrganization(this.options)
     }
@@ -234,8 +237,43 @@ describe('initGitHub', () => {
 
     await initGitHub({ rootDir: repo })
 
-    expect(mockGetOrganization).toHaveBeenCalledWith({ apiKey: 'zodiac_key' })
+    expect(mockGetOrganization).toHaveBeenCalledWith({
+      apiKey: 'zodiac_key',
+      baseUrl: 'https://app.zodiac.eco/api/v1',
+    })
     expect(logged()).toContain('organizationId: "org-api",')
+  })
+
+  it('looks the organization up in the app it is told to', async () => {
+    process.env.ZODIAC_API_KEY = 'zodiac_key'
+    writeFileSync(join(repo, 'zodiac.config.ts'), 'export default {}\n')
+    process.chdir(repo)
+    mockGetOrganization.mockResolvedValue({ id: 'org-local' })
+
+    await initGitHub({ rootDir: repo, appUrl: 'http://localhost:3040' })
+
+    expect(mockGetOrganization).toHaveBeenCalledWith({
+      apiKey: 'zodiac_key',
+      baseUrl: 'http://localhost:3040/api/v1',
+    })
+  })
+
+  it('says what to do when the app does not know the key', async () => {
+    process.env.ZODIAC_API_KEY = 'zodiac_key'
+    writeFileSync(join(repo, 'zodiac.config.ts'), 'export default {}\n')
+    process.chdir(repo)
+    mockGetOrganization.mockRejectedValue(
+      new ApiRequestError('Unknown API key', {
+        status: 404,
+        statusText: 'Not Found',
+      })
+    )
+
+    await expect(
+      initGitHub({ rootDir: repo, appUrl: 'http://localhost:3040' })
+    ).rejects.toThrow(
+      'http://localhost:3040/api/v1 does not know the API key of this project'
+    )
   })
 
   it('names the API of another app', async () => {
