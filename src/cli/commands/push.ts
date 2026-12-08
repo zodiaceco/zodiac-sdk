@@ -113,7 +113,8 @@ const pushProject = async (
     return
   }
 
-  const { apiKey } = await loadConfig(configPath)
+  // A workflow's OIDC token cannot push constellations, only mandates.
+  const { apiKey } = await loadConfig(configPath, { oidc: false })
 
   try {
     const results = await push(nodes, {
@@ -149,6 +150,7 @@ const checkProject = async (
   { configPath, source }: { configPath?: string; source?: string }
 ) => {
   const apiKey = await loadConfig(configPath, {
+    oidc: false,
     onMissingKey: async () => {
       throw new MissingApiKeyError()
     },

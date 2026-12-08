@@ -1,7 +1,16 @@
-import { ListAccountsResult, ListUsersResult } from '@zodiaceco/api-types'
+import type {
+  GetOrganizationResult,
+  ListAccountsResult,
+  ListUsersResult,
+} from '@zodiaceco/api-types'
 import { ApiClient } from './client'
 
 export class OrganizationApiClient extends ApiClient {
+  /** The org the credential belongs to. */
+  getOrganization(): Promise<GetOrganizationResult> {
+    return this.get('organization')
+  }
+
   /**
    * Every account the workspaces of this org hold, grouped by workspace.
    *

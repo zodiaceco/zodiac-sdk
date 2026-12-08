@@ -113,7 +113,7 @@ export const findCommit = async (
 
 const originOf = (dir: string) => git(dir, ['remote', 'get-url', 'origin'])
 
-const git = async (dir: string, args: string[]) => {
+export const git = async (dir: string, args: string[]) => {
   try {
     const { stdout } = await promisify(execFile)('git', args, { cwd: dir })
 

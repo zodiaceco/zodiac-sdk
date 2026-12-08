@@ -20,6 +20,7 @@ const mockSpecify = mock()
 const mockOpen = mock()
 const mockList = mock()
 const mockConfirm = mock()
+const mockExchange = mock()
 
 mock.module('../../mandates', () => ({
   MandateRejectedError,
@@ -29,6 +30,10 @@ mock.module('../../mandates', () => ({
   listMandates: mockList,
 }))
 mock.module('open', () => ({ default: mockOpen }))
+mock.module('../../api/oidc', () => ({
+  exchangeGitHubOidcToken: mockExchange,
+  canRequestGitHubIdToken: () => true,
+}))
 mock.module('@clack/prompts', () => ({
   confirm: mockConfirm,
   isCancel: () => false,
@@ -86,6 +91,8 @@ describe('pushMandatesEntrypoint', () => {
       'GITHUB_SERVER_URL',
       'GITHUB_REPOSITORY',
       'GITHUB_SHA',
+      'ZODIAC_API_KEY',
+      'ZODIAC_ORGANIZATION_ID',
     ]) {
       delete process.env[name]
     }
@@ -101,6 +108,7 @@ describe('pushMandatesEntrypoint', () => {
     mockCheck.mockReset()
     mockSpecify.mockReset()
     mockOpen.mockReset()
+    mockExchange.mockReset()
   })
 
   it('pushes each export under its name with the key from the config', async () => {
@@ -112,6 +120,67 @@ describe('pushMandatesEntrypoint', () => {
       { treasury: 'treasury' },
       { apiKey: 'zodiac_from_config', ...origin }
     )
+  })
+
+  describe('in a GitHub workflow without an API key', () => {
+    const proven = {
+      source: 'https://github.com/gnosisguild/treasury',
+      commit: 'def456',
+    }
+
+    /** A project whose config holds no key, outside any git repository. */
+    const createKeylessProject = () => {
+      const dir = mkdtempSync(join(tmpdir(), 'zodiac-mandates-test-'))
+      const entrypoint = join(dir, 'index.ts')
+      const config = join(dir, 'zodiac.config.ts')
+
+      writeFileSync(entrypoint, 'export const treasury = "treasury"\n')
+      writeFileSync(config, 'export default {}\n')
+
+      return { entrypoint, config }
+    }
+
+    beforeEach(() => {
+      process.env.ZODIAC_ORGANIZATION_ID = 'org-1'
+      mockExchange.mockResolvedValue({
+        token: 'zodiac_oidc_token',
+        expiresAt: '2026-12-08T12:00:00.000Z',
+        ...proven,
+      })
+    })
+
+    it('pushes with the exchanged token, from where the token proves the run is', async () => {
+      mockPush.mockResolvedValue([])
+
+      await pushMandatesEntrypoint(createKeylessProject())
+
+      expect(mockExchange).toHaveBeenCalledWith({ organizationId: 'org-1' })
+      expect(mockPush).toHaveBeenCalledWith(
+        { treasury: 'treasury' },
+        { apiKey: 'zodiac_oidc_token', ...proven }
+      )
+    })
+
+    it('refuses a commit other than the one the token proves', async () => {
+      await expect(
+        pushMandatesEntrypoint({ ...createKeylessProject(), commit: 'abc123' })
+      ).rejects.toThrow(
+        "The commit abc123 is not def456, which the workflow's OIDC token proves"
+      )
+      expect(mockPush).not.toHaveBeenCalled()
+    })
+
+    it('prefers an API key that is set', async () => {
+      mockPush.mockResolvedValue([])
+
+      await pushMandatesEntrypoint({ ...createProject(), ...origin })
+
+      expect(mockExchange).not.toHaveBeenCalled()
+      expect(mockPush).toHaveBeenCalledWith(
+        { treasury: 'treasury' },
+        { apiKey: 'zodiac_from_config', ...origin }
+      )
+    })
   })
 
   it('reports each mandate and opens the ones that changed', async () => {

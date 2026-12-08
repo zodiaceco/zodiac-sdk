@@ -1,4 +1,6 @@
 export { ConstellationApiClient } from './constellations'
 export { ApiRequestError, formatIssues } from './handleApiError'
 export { MandateApiClient } from './mandates'
+export { canRequestGitHubIdToken, exchangeGitHubOidcToken } from './oidc'
+export type { GitHubOidcOptions } from './oidc'
 export { OrganizationApiClient } from './organization'

@@ -90,6 +90,9 @@ const mockAccounts = [
 
 mock.module('../../api', () => ({
   OrganizationApiClient: class {
+    getOrganization() {
+      return Promise.resolve({ id: 'org-1', name: 'Test Org' })
+    }
     listUsers() {
       return Promise.resolve(mockUsers)
     }
@@ -224,6 +227,8 @@ describe('pullOrg', () => {
 
     // JS file is written with CJS exports
     const js = readFileSync(join(outDir, 'index.js'), 'utf-8')
+    expect(js).toContain('exports.organization')
+    expect(js).toContain('"org-1"')
     expect(js).toContain('exports.users')
     expect(js).toContain('exports.accounts')
     expect(js).toContain('"Alice Example"')
@@ -235,6 +240,7 @@ describe('pullOrg', () => {
 
     // d.ts file is written
     const dts = readFileSync(join(outDir, 'index.d.ts'), 'utf-8')
+    expect(dts).toContain('export declare const organization')
     expect(dts).toContain('export declare const users')
     expect(dts).toContain('export declare const accounts')
     expect(dts).toContain('declare global')
@@ -270,7 +276,7 @@ describe('pullOrg', () => {
       ]
     })
 
-    expect(asConst).toHaveLength(2)
+    expect(asConst).toHaveLength(3)
 
     writeFileSync(join(tmpDir, 'asConst.ts'), asConst.join('\n'))
     writeFileSync(
@@ -281,6 +287,7 @@ type Equals<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true
     : false
+export const organization: Equals<typeof generated.organization, typeof asConst.organization> = true
 export const users: Equals<typeof generated.users, typeof asConst.users> = true
 export const accounts: Equals<typeof generated.accounts, typeof asConst.accounts> = true
 `
