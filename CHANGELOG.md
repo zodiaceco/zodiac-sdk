@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.12.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.11.2...v2.12.0) (2026-12-09)
+
+
+### Features
+
+* **cli:** have Zodiac check a dry run ([#110](https://github.com/zodiaceco/zodiac-sdk/issues/110)) ([fedc926](https://github.com/zodiaceco/zodiac-sdk/commit/fedc926b7e8ca3fde7d0da8106195e9b782ae9b6))
+* make it possible to also create organization tokens with the CLI ([#112](https://github.com/zodiaceco/zodiac-sdk/issues/112)) ([05e0a7b](https://github.com/zodiaceco/zodiac-sdk/commit/05e0a7b526824a4382fa54e01882864e024ea821))
+* manage mandates from the SDK and CLI ([#114](https://github.com/zodiaceco/zodiac-sdk/issues/114)) ([8b83b12](https://github.com/zodiaceco/zodiac-sdk/commit/8b83b12481d4403544fb2c84cd7a1868c12d01ee))
+* push mandates from GitHub Actions with the workflow's OIDC token ([#115](https://github.com/zodiaceco/zodiac-sdk/issues/115)) ([6654d8b](https://github.com/zodiaceco/zodiac-sdk/commit/6654d8b77de300c200d3eb1d60846b63109d2605))
+
+
+### Bug Fixes
+
+* **cli:** look the organization up in the app `--app-url` names ([#116](https://github.com/zodiaceco/zodiac-sdk/issues/116)) ([f02692c](https://github.com/zodiaceco/zodiac-sdk/commit/f02692c7812d7e570a46a0a687182e188714bae4))
+* **cli:** only push mandates from the default branch in the GitHub workflow ([#117](https://github.com/zodiaceco/zodiac-sdk/issues/117)) ([f8a3984](https://github.com/zodiaceco/zodiac-sdk/commit/f8a398458b9c9b3159bf38d4694db031a25ff8de))
+* **cli:** only show success in the browser once the key is saved ([#113](https://github.com/zodiaceco/zodiac-sdk/issues/113)) ([fe81b0b](https://github.com/zodiaceco/zodiac-sdk/commit/fe81b0b5d037dda416ed58ebfa682753f0d597e3))
+* **cli:** quote numeric-looking keys that don't read back as themselves ([#108](https://github.com/zodiaceco/zodiac-sdk/issues/108)) ([22a2628](https://github.com/zodiaceco/zodiac-sdk/commit/22a26283ebeff6665fb3fc0009c41e845684b4d3))
+
 ## [2.11.2](https://github.com/zodiaceco/zodiac-sdk/compare/v2.11.1...v2.11.2) (2026-11-12)
 
 
