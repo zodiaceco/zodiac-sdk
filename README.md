@@ -585,10 +585,11 @@ trusts the repository. Versions pushed this way show as verified.
 zodiac init github
 ```
 
-writes `.github/workflows/zodiac.yml`. On the default branch, the workflow
-pushes the mandates. On every other branch, it has Zodiac check them
-(`--dry-run`). The workflow pushes to the organization your config's
-`organizationId` names. If the config doesn't name one yet, `zodiac init
+writes two workflows. `.github/workflows/zodiac.yml` runs only on pushes to
+the default branch and pushes the mandates, so they go live once a change has
+been reviewed and merged. `.github/workflows/zodiac-check.yml` runs on pull
+requests and only has Zodiac check the mandates (`--dry-run`). Both use the
+organization your config's `organizationId` names. If the config doesn't name one yet, `zodiac init
 github` takes it from `--organization <id>`, the organization `pull-org`
 pulled, or the one your API key belongs to. It then writes a new config with
 the ID, or prints the line to add to the config you have. An admin of the
