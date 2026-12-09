@@ -17,7 +17,8 @@ import { git, webUrlOfRemote } from '../source'
 import { init } from './init'
 
 const DEFAULT_APP_URL = 'https://app.zodiac.eco'
-const WORKFLOW_PATH = '.github/workflows/zodiac.yml'
+const PUSH_WORKFLOW_PATH = '.github/workflows/zodiac.yml'
+const CHECK_WORKFLOW_PATH = '.github/workflows/zodiac-check.yml'
 
 type InitGitHubOptions = {
   rootDir?: string
@@ -28,22 +29,31 @@ type InitGitHubOptions = {
   organizationId?: string
   /** Override the Zodiac app the workflow pushes to. */
   appUrl?: string
-  /** Replace a workflow that exists without asking. */
+  /** Replace workflows that exist without asking. */
   force?: boolean
+}
+
+type InitGitHubResult = {
+  /** The workflow that pushes the mandates of the default branch. */
+  pushWorkflowPath: string
+  /** The workflow that checks the mandates of pull requests. */
+  checkWorkflowPath: string
 }
 
 type Organization = { id: string; name?: string }
 
 /**
- * Sets the project up to push its mandates from GitHub Actions: writes a
- * workflow that exchanges the run's OIDC token for a Zodiac token, and says
- * what an org admin has to do for Zodiac to trust the repository.
+ * Sets the project up to push its mandates from GitHub Actions: writes one
+ * workflow that pushes the mandates of the default branch and one that checks
+ * those of pull requests, both exchanging the run's OIDC token for a Zodiac
+ * token, and says what an org admin has to do for Zodiac to trust the
+ * repository.
  *
- * Answers with the path of the workflow.
+ * Answers with the paths of the workflows.
  */
 export const initGitHub = async (
   options: InitGitHubOptions = {}
-): Promise<string> => {
+): Promise<InitGitHubResult> => {
   const rootDir = realpathSync(options.rootDir ?? findProjectRoot())
   loadDotenv({ path: join(rootDir, '.env'), quiet: true })
 
@@ -68,25 +78,29 @@ export const initGitHub = async (
     appUrl,
   })
 
-  const workflowPath = join(gitRoot, WORKFLOW_PATH)
+  const pushWorkflowPath = join(gitRoot, PUSH_WORKFLOW_PATH)
+  const checkWorkflowPath = join(gitRoot, CHECK_WORKFLOW_PATH)
 
-  if (existsSync(workflowPath) && !options.force) {
-    await confirmOverwrite(workflowPath)
+  if (!options.force) {
+    for (const path of [pushWorkflowPath, checkWorkflowPath]) {
+      if (existsSync(path)) {
+        await confirmOverwrite(path)
+      }
+    }
   }
 
-  mkdirSync(dirname(workflowPath), { recursive: true })
-  writeFileSync(
-    workflowPath,
-    renderWorkflow({
-      apiUrl: appUrl === DEFAULT_APP_URL ? undefined : `${appUrl}/api/v1`,
-      branch: await findDefaultBranch(rootDir),
-      workingDirectory: relative(gitRoot, rootDir),
-      packageManager: detectPackageManager(rootDir, gitRoot),
-    }),
-    'utf8'
-  )
+  const workflowOptions: WorkflowOptions = {
+    apiUrl: appUrl === DEFAULT_APP_URL ? undefined : `${appUrl}/api/v1`,
+    branch: await findDefaultBranch(rootDir),
+    workingDirectory: relative(gitRoot, rootDir),
+    packageManager: detectPackageManager(rootDir, gitRoot),
+  }
 
-  console.log(`✅ Wrote ${workflowPath}`)
+  mkdirSync(dirname(pushWorkflowPath), { recursive: true })
+  writeFileSync(pushWorkflowPath, renderPushWorkflow(workflowOptions), 'utf8')
+  console.log(`✅ Wrote ${pushWorkflowPath}`)
+  writeFileSync(checkWorkflowPath, renderCheckWorkflow(workflowOptions), 'utf8')
+  console.log(`✅ Wrote ${checkWorkflowPath}`)
 
   // The workflow finds the organization in the config.
   recordOrganizationId(configPath, organization.id)
@@ -95,9 +109,9 @@ export const initGitHub = async (
 Two steps are left before it can push:
   1. An admin of ${organization.name == null ? 'your organization' : `"${organization.name}"`} adds ${repository} as a trusted publisher:
      ${appUrl}/admin/trusted-publishers
-  2. Commit and push ${WORKFLOW_PATH} and ${relative(gitRoot, configPath)}.`)
+  2. Commit and push ${PUSH_WORKFLOW_PATH}, ${CHECK_WORKFLOW_PATH} and ${relative(gitRoot, configPath)}.`)
 
-  return workflowPath
+  return { pushWorkflowPath, checkWorkflowPath }
 }
 
 /** `owner/name` of the GitHub repository the origin remote points to. */
@@ -329,28 +343,60 @@ type WorkflowOptions = {
   packageManager: DetectedPackageManager
 }
 
-export const renderWorkflow = ({
-  apiUrl,
-  branch,
-  workingDirectory,
-  packageManager,
-}: WorkflowOptions) => {
+/**
+ * Runs on pushes to the default branch only, so mandates go live once a
+ * change has been reviewed and merged.
+ */
+export const renderPushWorkflow = (options: WorkflowOptions) =>
+  renderWorkflow(options, {
+    name: 'Zodiac',
+    description: `Pushes the mandates to Zodiac whenever ${options.branch} changes, so they only
+# go live once a change has been reviewed and merged.`,
+    on: `  push:
+    branches: [${yamlString(options.branch)}]`,
+    job: { id: 'push', name: 'Push mandates' },
+    step: { name: 'Push the mandates', args: 'mandate push --yes' },
+  })
+
+/** Has Zodiac check the mandates of a pull request without pushing them. */
+export const renderCheckWorkflow = (options: WorkflowOptions) =>
+  renderWorkflow(options, {
+    name: 'Zodiac check',
+    description: `Has Zodiac check the mandates of every pull request, without pushing them.
+# zodiac.yml pushes them once the pull request is merged into ${options.branch}.`,
+    on: `  pull_request:`,
+    job: { id: 'check', name: 'Check mandates' },
+    step: { name: 'Check the mandates', args: 'mandate push --dry-run' },
+  })
+
+type WorkflowShape = {
+  name: string
+  /** Comment lines after the first, each but the first starting with `# `. */
+  description: string
+  /** The body of the `on:` block. */
+  on: string
+  job: { id: string; name: string }
+  step: { name: string; args: string }
+}
+
+const renderWorkflow = (
+  { apiUrl, workingDirectory, packageManager }: WorkflowOptions,
+  { name, description, on, job, step }: WorkflowShape
+) => {
   const exec = EXEC[packageManager.name]
 
   return `# Written by \`zodiac init github\`.
 #
-# Pushes the mandates of ${branch} to Zodiac, and has Zodiac check them on
-# every other branch. The job proves which repository and commit it runs for
-# with GitHub's OIDC token, so it needs no API key: Zodiac accepts the token
-# once the organization that zodiac.config.ts names trusts this repository as
-# a publisher.
-name: Zodiac
+# ${description}
+#
+# The job proves which repository and commit it runs for with GitHub's OIDC
+# token, so it needs no API key: Zodiac accepts the token once the
+# organization that zodiac.config.ts names trusts this repository as a
+# publisher.
+name: ${yamlString(name)}
 
 on:
-  push:
-    branches: [${yamlString(branch)}]
-  pull_request:
-  workflow_dispatch:
+${on}
 
 permissions:
   contents: read
@@ -358,7 +404,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: zodiac-\${{ github.ref }}
+  group: zodiac-${job.id}-\${{ github.ref }}
 
 ${
   apiUrl == null
@@ -368,8 +414,8 @@ ${
 
 `
 }jobs:
-  mandates:
-    name: Mandates
+  ${job.id}:
+    name: ${yamlString(job.name)}
     runs-on: ubuntu-latest
 ${
   workingDirectory === ''
@@ -385,13 +431,8 @@ ${setupSteps(packageManager)}
       - name: Pull the organization
         run: ${exec} pull-org
 
-      - name: Check the mandates
-        if: github.ref != 'refs/heads/${branch}'
-        run: ${exec} mandate push --dry-run
-
-      - name: Push the mandates
-        if: github.ref == 'refs/heads/${branch}'
-        run: ${exec} mandate push --yes
+      - name: ${step.name}
+        run: ${exec} ${step.args}
 `
 }
 
