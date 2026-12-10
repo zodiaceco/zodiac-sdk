@@ -34,7 +34,10 @@ export {
 export type {
   Mandate,
   MandateAssetDef,
+  MandateCapDef,
   MandateClassDef,
   MandateCounterpartyDef,
+  MandateFloorDef,
   MandateSleeveDef,
+  MandateVaultDef,
 } from './mandates'
