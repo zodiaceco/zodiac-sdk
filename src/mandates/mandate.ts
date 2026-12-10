@@ -46,6 +46,69 @@ export type MandateAssetDef<
   ownProduct?: boolean
 }>
 
+/**
+ * The most the assets of some classes may make up of the mandate or of one of
+ * its sleeves. Caps are monitored and alerted, never enforced.
+ */
+export type MandateCapDef<
+  ClassRef extends string = string,
+  SleeveRef extends string = string,
+> = Readonly<{
+  label: string
+  /** The classes it covers, by the keys they are declared under. Leave it out
+   * to cover every asset that has a class. */
+  classes?: readonly ClassRef[]
+  /**
+   * Leave it out to cap what the classes hold together. `asset` caps each
+   * asset, `counterparty` everything that stands behind the same
+   * counterparty, each summed across the mandate's vaults; assets without a
+   * counterparty then count toward no group.
+   */
+  groupBy?: 'asset' | 'counterparty'
+  /** `'vault'` for the value of the whole mandate, or a sleeve by the key it
+   * is declared under. */
+  measuredAgainst: 'vault' | SleeveRef
+  /** The share of what it is measured against, in percent. */
+  maxPercent: number
+  /** Whether the organization's own products are left out of what the cap
+   * measures. They still count toward what it is measured against. */
+  exemptOwnProducts?: boolean
+  /**
+   * From which share of `maxPercent` on the cap counts as near its limit, in
+   * percent: with 90, a cap of 15% is near its limit from 13.5% on. Leave it
+   * out to use the mandate's `nearCapLimitPercent`.
+   */
+  nearLimitPercent?: number
+}>
+
+/** The least the assets of some classes must be worth. */
+export type MandateFloorDef<ClassRef extends string = string> = Readonly<{
+  label: string
+  /** The classes it covers, by the keys they are declared under. Leave it out
+   * to cover every asset that has a class. */
+  classes?: readonly ClassRef[]
+  /** The least they must be worth together, in USD. */
+  minUsd: number
+  /**
+   * Up to which share of `minUsd` the floor counts as near its limit, in
+   * percent: with 110, a floor of US$1,000,000 is near its limit up to
+   * US$1,100,000. Leave it out to use the mandate's `nearFloorLimitPercent`.
+   */
+  nearLimitPercent?: number
+}>
+
+/** A vault the mandate governs, together with how the mandate treats it. */
+export type MandateVaultDef<VaultRef extends string = string> = Readonly<{
+  /** The vault, by label or address. */
+  vault: VaultRef | Address
+  /**
+   * Whether its holdings count toward caps and floors, both toward what they
+   * measure and toward what that is measured against. It is part of the
+   * mandate's value either way. Defaults to `true`.
+   */
+  countsTowardCaps?: boolean
+}>
+
 type Sleeves = Readonly<Record<string, MandateSleeveDef>>
 type Counterparties = Readonly<Record<string, MandateCounterpartyDef>>
 
@@ -105,11 +168,26 @@ type MandateOpts<
   /** The value in USD from which a transaction is screened. */
   screeningThreshold?: number
   /**
-   * The vaults of the workspace the mandate governs, on `chain`: by label, as
-   * `pull-org` knows them, or by address. A vault is governed by one mandate
-   * at most.
+   * From which share of its `maxPercent` on a cap counts as near its limit, in
+   * percent, for every cap that does not set its own `nearLimitPercent`.
    */
-  vaults: readonly (VaultLabel<C, W, Ch> | Address)[]
+  nearCapLimitPercent?: number
+  /**
+   * Up to which share of its `minUsd` a floor counts as near its limit, in
+   * percent, for every floor that does not set its own `nearLimitPercent`.
+   */
+  nearFloorLimitPercent?: number
+  /**
+   * The vaults of the workspace the mandate governs, on `chain`: by label, as
+   * `pull-org` knows them, or by address — or as `{ vault, countsTowardCaps }`
+   * to keep a vault's holdings out of caps and floors. A vault is governed by
+   * one mandate at most.
+   */
+  vaults: readonly (
+    | VaultLabel<C, W, Ch>
+    | Address
+    | MandateVaultDef<VaultLabel<C, W, Ch>>
+  )[]
   /** The parts of the mandate, keyed by ref, each with its classes. */
   sleeves: S
   /** Whoever stands behind the assets, keyed by ref. */
@@ -119,6 +197,21 @@ type MandateOpts<
     NoInfer<ClassRefs<S>>,
     NoInfer<keyof Cp & string>
   >[]
+  /**
+   * The most the assets of some classes may make up, keyed by ref. Caps and
+   * floors share their refs: no cap and floor have the same key.
+   */
+  caps?: Readonly<
+    Record<
+      string,
+      MandateCapDef<NoInfer<ClassRefs<S>>, NoInfer<keyof S & string>>
+    >
+  >
+  /**
+   * The least the assets of some classes must be worth, keyed by ref. Caps and
+   * floors share their refs: no cap and floor have the same key.
+   */
+  floors?: Readonly<Record<string, MandateFloorDef<NoInfer<ClassRefs<S>>>>>
 }
 
 type MandateInternalOpts<C extends CodegenData> = {
@@ -217,7 +310,7 @@ export function mandate<
   }
 
   const vaultsByLabel: AccountsByLabel = ws?.safes[opts.chain] ?? {}
-  const vaults = opts.vaults.map((vault: string): Lowercase<Address> => {
+  const resolveVault = (vault: string): Lowercase<Address> => {
     if (isAddress(vault)) {
       return vault.toLowerCase() as Lowercase<Address>
     }
@@ -238,7 +331,21 @@ export function mandate<
     }
 
     return account.address
-  })
+  }
+
+  const declaredVaults = opts.vaults.map((vault) =>
+    typeof vault === 'string' ? vault : vault.vault
+  )
+  const vaults: MandateSpecification['vaults'] = opts.vaults.map((vault) =>
+    typeof vault === 'string'
+      ? resolveVault(vault)
+      : vault.countsTowardCaps == null
+        ? resolveVault(vault.vault)
+        : {
+            address: resolveVault(vault.vault),
+            countsTowardCaps: vault.countsTowardCaps,
+          }
+  )
 
   const checkRef = (kind: string, ref: string) => {
     if (!IDENTIFIER.test(ref)) {
@@ -313,21 +420,136 @@ export function mandate<
     }
   })
 
+  // Like unknown refs, these are refused by Zodiac as well; checking them here
+  // names the cap or floor by the key it is declared under.
+  const limitRefs = new Set<string>()
+  const checkLimit = (
+    kind: 'cap' | 'floor',
+    ref: string,
+    { classes, nearLimitPercent }: MandateCapDef | MandateFloorDef,
+    nearLimitDefault: number | undefined
+  ): `$${string}`[] | undefined => {
+    checkRef(kind, ref)
+
+    if (limitRefs.has(ref)) {
+      fail(
+        `the ${kind} "${ref}" shares its ref with a cap or floor. Caps and floors share their refs, so each needs a key of its own.`
+      )
+    }
+    limitRefs.add(ref)
+
+    if (nearLimitPercent == null && nearLimitDefault == null) {
+      fail(
+        `the ${kind} "${ref}" does not say when it is near its limit. Set its \`nearLimitPercent\`, or the mandate's \`near${kind === 'cap' ? 'Cap' : 'Floor'}LimitPercent\`.`
+      )
+    }
+
+    if (classes == null) {
+      return undefined
+    }
+
+    if (classes.length === 0) {
+      fail(
+        `the ${kind} "${ref}" covers no class. Leave out \`classes\` to cover every class.`
+      )
+    }
+
+    const seen = new Set<string>()
+    for (const classRef of classes) {
+      if (!sleeveOfClass.has(classRef)) {
+        fail(
+          `the ${kind} "${ref}" covers the class "${classRef}", which no sleeve declares.`
+        )
+      }
+      if (seen.has(classRef)) {
+        fail(`the ${kind} "${ref}" lists the class "${classRef}" twice.`)
+      }
+      seen.add(classRef)
+    }
+
+    return classes.map((classRef) => `$${classRef}` as const)
+  }
+
+  const caps: MandateSpecification['caps'] = Object.entries(
+    opts.caps ?? {}
+  ).map(([ref, cap]) => {
+    const classes = checkLimit('cap', ref, cap, opts.nearCapLimitPercent)
+
+    if (
+      cap.measuredAgainst !== 'vault' &&
+      !Object.hasOwn(opts.sleeves, cap.measuredAgainst)
+    ) {
+      fail(
+        `the cap "${ref}" is measured against "${cap.measuredAgainst}", which is neither "vault" nor a sleeve.`
+      )
+    }
+    if (
+      cap.measuredAgainst === 'vault' &&
+      Object.hasOwn(opts.sleeves, 'vault')
+    ) {
+      fail(
+        `the cap "${ref}" is measured against "vault", which names both the whole mandate and a sleeve. Give the sleeve another key.`
+      )
+    }
+
+    return {
+      ref,
+      label: cap.label,
+      ...(classes != null && { classes }),
+      ...(cap.groupBy != null && { groupBy: cap.groupBy }),
+      measuredAgainst:
+        cap.measuredAgainst === 'vault'
+          ? 'vault'
+          : (`$${cap.measuredAgainst}` as const),
+      maxPercent: cap.maxPercent,
+      ...(cap.exemptOwnProducts != null && {
+        exemptOwnProducts: cap.exemptOwnProducts,
+      }),
+      ...(cap.nearLimitPercent != null && {
+        nearLimitPercent: cap.nearLimitPercent,
+      }),
+    }
+  })
+
+  const floors: MandateSpecification['floors'] = Object.entries(
+    opts.floors ?? {}
+  ).map(([ref, floor]) => {
+    const classes = checkLimit('floor', ref, floor, opts.nearFloorLimitPercent)
+
+    return {
+      ref,
+      label: floor.label,
+      ...(classes != null && { classes }),
+      minUsd: floor.minUsd,
+      ...(floor.nearLimitPercent != null && {
+        nearLimitPercent: floor.nearLimitPercent,
+      }),
+    }
+  })
+
   return Object.freeze({
     label: opts.label,
     chain: opts.chain,
     ...(opts.screeningThreshold != null && {
       screeningThreshold: opts.screeningThreshold,
     }),
+    ...(opts.nearCapLimitPercent != null && {
+      nearCapLimitPercent: opts.nearCapLimitPercent,
+    }),
+    ...(opts.nearFloorLimitPercent != null && {
+      nearFloorLimitPercent: opts.nearFloorLimitPercent,
+    }),
     vaults,
     sleeves,
     classes,
     counterparties,
     assets,
+    caps,
+    floors,
     _mandate: {
       workspaceId: (ws?.workspaceId ?? '') as UUID,
       ...(opts.ref != null && { ref: opts.ref }),
-      declaredVaults: [...opts.vaults],
+      declaredVaults,
     },
   })
 }

@@ -33,6 +33,18 @@ const treasury = (ref?: string) =>
           class: 'stables',
         },
       ],
+      caps: {
+        stablesCap: {
+          label: 'Stablecoins',
+          classes: ['stables'],
+          measuredAgainst: 'liquidity',
+          maxPercent: 80,
+          nearLimitPercent: 90,
+        },
+      },
+      floors: {
+        buffer: { label: 'Buffer', minUsd: 1_000_000, nearLimitPercent: 110 },
+      },
     },
     { codegen }
   )
@@ -81,6 +93,24 @@ describe('pushMandates', () => {
           address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
           label: 'USDC',
           class: '$stables',
+        },
+      ],
+      caps: [
+        {
+          ref: 'stablesCap',
+          label: 'Stablecoins',
+          classes: ['$stables'],
+          measuredAgainst: '$liquidity',
+          maxPercent: 80,
+          nearLimitPercent: 90,
+        },
+      ],
+      floors: [
+        {
+          ref: 'buffer',
+          label: 'Buffer',
+          minUsd: 1_000_000,
+          nearLimitPercent: 110,
         },
       ],
       ...origin,
@@ -165,6 +195,8 @@ describe('pushMandates', () => {
     [['sleeves', 0, 'ref'], 'sleeves › liquidity › ref'],
     [['assets', 0, 'class'], 'assets › "USDC" › class'],
     [['vaults', 0], 'vaults › "GG DAO"'],
+    [['caps', 0, 'classes', 0], 'caps › stablesCap › classes › 0'],
+    [['floors', 0, 'minUsd'], 'floors › buffer › minUsd'],
     [['classes'], 'classes'],
     [['chain'], 'chain'],
   ])('names the entry at %p the way it is declared', async (path, named) => {

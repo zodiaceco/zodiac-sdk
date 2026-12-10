@@ -521,6 +521,46 @@ declared under, and assets name their class and counterparty by those keys,
 checked as you type. A class key is unique across the whole mandate. `vaults`
 completes with the vaults of the workspace on the mandate's chain.
 
+### Caps and floors
+
+A cap is the most the assets of some classes may make up of the whole mandate
+(`measuredAgainst: 'vault'`) or of one of its sleeves. A floor is the least they
+must be worth, in USD. Zodiac monitors them and alerts on them, but does not
+enforce them. Both name their classes and sleeves by key, and leaving out
+`classes` covers every class. Caps and floors are keyed by ref, and a cap and a
+floor cannot share a key.
+
+```ts
+export const treasury = mandate({
+  // …
+  nearCapLimitPercent: 90, // a cap of 30% is near its limit from 27% on
+  nearFloorLimitPercent: 110, // a floor of $1M is near its limit up to $1.1M
+  vaults: ['GG DAO', { vault: 'Ops', countsTowardCaps: false }],
+  caps: {
+    perIssuer: {
+      label: 'Per stablecoin issuer',
+      classes: ['stables'],
+      groupBy: 'counterparty', // or 'asset'; leave it out to cap the classes together
+      measuredAgainst: 'liquidity',
+      maxPercent: 30,
+      exemptOwnProducts: true,
+    },
+  },
+  floors: {
+    buffer: {
+      label: 'Liquidity buffer',
+      classes: ['stables'],
+      minUsd: 1_000_000,
+    },
+  },
+})
+```
+
+Every cap and floor must say when it is near its limit, either with its own
+`nearLimitPercent` or through the mandate's `nearCapLimitPercent` /
+`nearFloorLimitPercent`. A vault with `countsTowardCaps: false` still counts
+toward the mandate's value, but its holdings are left out of caps and floors.
+
 ### Pushing mandates
 
 `zodiac mandate push` imports `mandates/index.ts` and pushes every named

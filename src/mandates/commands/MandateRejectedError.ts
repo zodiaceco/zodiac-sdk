@@ -53,6 +53,10 @@ const nameEntry = (
       return mandate.classes[index]?.ref ?? null
     case 'counterparties':
       return mandate.counterparties[index]?.ref ?? null
+    case 'caps':
+      return mandate.caps?.[index]?.ref ?? null
+    case 'floors':
+      return mandate.floors?.[index]?.ref ?? null
     case 'assets': {
       const asset = mandate.assets[index]
       return asset == null ? null : `"${asset.label}"`
