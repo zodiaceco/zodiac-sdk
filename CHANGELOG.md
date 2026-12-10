@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.12.0...v2.13.0) (2026-12-10)
+
+
+### Features
+
+* declare caps and floors on mandates ([#118](https://github.com/zodiaceco/zodiac-sdk/issues/118)) ([d4f3381](https://github.com/zodiaceco/zodiac-sdk/commit/d4f33813a65883796b1844af53e3c85c8cf2320b))
+
 ## [2.12.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.11.2...v2.12.0) (2026-12-09)
 
 
