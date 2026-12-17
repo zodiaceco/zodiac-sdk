@@ -448,7 +448,10 @@ up as `org/repo`. The remote's credentials never leave your machine. In a
 GitHub workflow the repository the workflow runs for is sent instead. To name a
 different source, set `ZODIAC_SOURCE` or pass `--source <url>`; when calling
 `push()` yourself, pass `{ source }`. A push that names no source keeps the one
-Zodiac already holds.
+Zodiac already holds. Along with the source, `zodiac push` sends the commit the
+entrypoint is checked out at (`GITHUB_SHA` in a workflow); set `ZODIAC_COMMIT`,
+pass `--commit <sha>` or `{ commit }` to name another. A workflow can also push
+without an API key, see [Pushing from GitHub Actions](#pushing-from-github-actions).
 
 When Zodiac refuses a constellation as it stands — a policy it could not hold,
 a key it cannot encode — `push()` rejects with a `ConstellationRejectedError`
@@ -614,21 +617,25 @@ Zodiac refused the mandate treasury ("Treasury"). Some vaults of this mandate ar
 `zodiac mandate list` prints the mandates of every workspace, or of one with
 `--workspace <name>`.
 
-### Pushing mandates from GitHub Actions
+### Pushing from GitHub Actions
 
-A GitHub workflow can push mandates without an API key. It proves which
-repository and commit it runs for with the OIDC token GitHub gives each run,
-and Zodiac trades that token for a short-lived one of the organization that
-trusts the repository. Versions pushed this way show as verified.
+A GitHub workflow can push constellations and mandates without an API key. It
+proves which repository and commit it runs for with the OIDC token GitHub gives
+each run, and Zodiac trades that token for a short-lived one of the
+organization that trusts the repository. Mandate versions and constellation
+revisions pushed this way show as verified.
 
 ```sh
 zodiac init github
 ```
 
 writes two workflows. `.github/workflows/zodiac.yml` runs only on pushes to
-the default branch and pushes the mandates, so they go live once a change has
-been reviewed and merged. `.github/workflows/zodiac-check.yml` runs on pull
-requests and only has Zodiac check the mandates (`--dry-run`). Both use the
+the default branch and pushes the constellations and mandates, so they only
+change once a change has been reviewed and merged.
+`.github/workflows/zodiac-check.yml` runs on pull requests and only has Zodiac
+check them (`--dry-run`). The workflows push what the project has an
+entrypoint for, at `constellation/index.ts` and `mandates/index.ts`, and the
+mandates when it has neither. Both use the
 organization your config's `organizationId` names. If the config doesn't name one yet, `zodiac init
 github` takes it from `--organization <id>`, the organization `pull-org`
 pulled, or the one your API key belongs to. It then writes a new config with
@@ -641,10 +648,10 @@ In a GitHub Actions job that may request an OIDC token
 is set. It uses the config's `organizationId`, which `ZODIAC_ORGANIZATION_ID`
 overrides. A push then
 takes its source and commit from the token: `--source` and `--commit` may only
-repeat them. An API key that is set still wins. Constellations cannot be pushed
-this way yet.
+repeat them. An API key that is set still wins.
 
-Scripts that push with `pushMandates()` exchange the token themselves:
+Scripts that push with `push()` or `pushMandates()` exchange the token
+themselves:
 
 ```ts
 import { exchangeGitHubOidcToken } from '@zodiaceco/sdk'
@@ -653,6 +660,7 @@ const { token, source, commit } = await exchangeGitHubOidcToken({
   organizationId: '3f1c2b7e-…',
 })
 
+await push({ dao, roles }, { apiKey: token, source, commit })
 await pushMandates({ treasury }, { apiKey: token, source, commit })
 ```
 
@@ -671,11 +679,11 @@ Options:
 Commands:
   create [directory]   Start a constellation project, like `npm create @zodiaceco`
   init                 Authorize this directory with a Zodiac org. Opens a browser to mint an API key and writes it to .env (asks for a personal or organization key).
-  init github          Write a GitHub workflow that pushes the mandates with the run's OIDC token (--organization <id>, --force to replace an existing workflow)
+  init github          Write a GitHub workflow that pushes the constellations and mandates with the run's OIDC token (--organization <id>, --force to replace an existing workflow)
   pull-org             Fetch Zodiac users and accounts, generate TypeScript types
   pull-contracts       Fetch contract ABIs, generate typed permissions kit. Needs no API key (--module <file> to export the types instead of augmenting the global AllowKit)
   pull                 Fetch Zodiac org and contracts ABI, generate SDK functions
-  push [entrypoint]    Push the nodes an entrypoint exports and open them for review (--no-open to skip the browser, --source <url> to name where they are defined, --dry-run to print what would be pushed and have Zodiac check it)
+  push [entrypoint]    Push the nodes an entrypoint exports and open them for review (--no-open to skip the browser, --source <url> to name where they are defined, --commit <sha>, --dry-run to print what would be pushed and have Zodiac check it)
   mandate push [entrypoint]  Push the mandates an entrypoint exports, each under its export name as ref (--no-open, --source <url>, --commit <sha>, --dry-run, --yes to create new mandates without asking)
   mandate list         List the mandates of your workspaces (--workspace <name> for one)
   help [command]       display help for command

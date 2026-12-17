@@ -13,8 +13,9 @@ import {
   specifyMandates,
   type MandateOrigin,
 } from '../../mandates'
-import { loadConfig, loadProjectConfig, type Provenance } from '../config'
+import { loadConfig, loadProjectConfig } from '../config'
 import { loadModule } from '../loadModule'
+import { provenOrigin } from '../origin'
 import { findCommit, findSource } from '../source'
 
 const DEFAULT_ENTRYPOINT = 'mandates/index.ts'
@@ -109,7 +110,7 @@ export const pushMandatesEntrypoint = async ({
     const origin =
       provenance == null
         ? await resolveOrigin(dirname(entrypointPath), { source, commit })
-        : provenOrigin(provenance, { source, commit })
+        : provenOrigin(provenance, { source, commit }, 'the mandates')
 
     const created = await findCreated(mandates, origin, apiKey)
 
@@ -186,30 +187,6 @@ const resolveOrigin = async (
 }
 
 /**
- * A workflow's OIDC token proves the repository and commit it runs for, and
- * Zodiac refuses a mandate that names others. One asked for that differs is
- * refused here already, rather than after loading everything.
- */
-const provenOrigin = (
-  provenance: Provenance,
-  { source, commit }: Partial<MandateOrigin>
-): MandateOrigin => {
-  if (source != null && source !== provenance.source) {
-    throw new Error(
-      `The source ${source} is not ${provenance.source}, which the workflow's OIDC token proves the mandates come from. Leave out --source (and ZODIAC_SOURCE) when pushing from a workflow.`
-    )
-  }
-
-  if (commit != null && commit !== provenance.commit) {
-    throw new Error(
-      `The commit ${commit} is not ${provenance.commit}, which the workflow's OIDC token proves the mandates come from. Leave out --commit (and ZODIAC_COMMIT) when pushing from a workflow.`
-    )
-  }
-
-  return provenance
-}
-
-/**
  * Has Zodiac check what a dry run printed, the same way a push would be
  * checked. Status goes to stderr, so the printed payload can still be piped
  * on. A missing API key skips the check rather than failing.
@@ -249,7 +226,9 @@ const checkProject = async (
 
   const { apiKey, provenance } = config
   const origin =
-    provenance == null ? resolvedOrigin : provenOrigin(provenance, requested)
+    provenance == null
+      ? resolvedOrigin
+      : provenOrigin(provenance, requested, 'the mandates')
 
   const created = await findCreated(mandates, origin, apiKey)
 

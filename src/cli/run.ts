@@ -129,10 +129,19 @@ export const run = async (argv: string[] = process.argv) => {
       '--source <url>',
       'where the constellations are defined (default: ZODIAC_SOURCE, or the git repository the entrypoint is checked out from)'
     )
+    .option(
+      '--commit <sha>',
+      'the commit the constellations are pushed from (default: ZODIAC_COMMIT, GITHUB_SHA, or the commit the entrypoint is checked out at)'
+    )
     .action(
       async (
         entrypoint: string | undefined,
-        opts: { open: boolean; source?: string; dryRun?: boolean },
+        opts: {
+          open: boolean
+          source?: string
+          commit?: string
+          dryRun?: boolean
+        },
         cmd
       ) => {
         await pushEntrypoint({
@@ -140,6 +149,7 @@ export const run = async (argv: string[] = process.argv) => {
           openInBrowser: opts.open && !isCI(),
           config: cmd.optsWithGlobals().config,
           source: opts.source,
+          commit: opts.commit,
           dryRun: opts.dryRun,
         })
       }
@@ -231,7 +241,7 @@ export const run = async (argv: string[] = process.argv) => {
   program
     .command('init')
     .description(
-      'Re-authorize this directory / mint a new API key (run automatically by `pull` on first use). `zodiac init github` instead sets up a GitHub workflow that pushes the mandates without an API key.'
+      'Re-authorize this directory / mint a new API key (run automatically by `pull` on first use). `zodiac init github` instead sets up a GitHub workflow that pushes the constellations and mandates without an API key.'
     )
     .argument(
       '[provider]',

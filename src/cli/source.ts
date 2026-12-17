@@ -80,8 +80,8 @@ const parseUrl = (value: string) => {
 }
 
 /**
- * The commit of the code that defines a mandate, so Zodiac can record what
- * each version was pushed from. In order: `ZODIAC_COMMIT`, the commit a
+ * The commit of the code that defines a mandate or constellation, so Zodiac
+ * can record what each version or revision was pushed from. In order: `ZODIAC_COMMIT`, the commit a
  * GitHub workflow runs for, and the commit `dir` has checked out.
  *
  * `dirty` says whether the checkout holds changes the commit does not, in

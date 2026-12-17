@@ -155,6 +155,55 @@ describe('initGitHub', () => {
     ])
   })
 
+  it('pushes and checks the constellations of a constellation project', async () => {
+    mkdirSync(join(repo, 'constellation'))
+    writeFileSync(join(repo, 'constellation', 'index.ts'), 'export {}\n')
+
+    const { pushWorkflowPath, checkWorkflowPath, pushes } = await initGitHub({
+      rootDir: repo,
+      organizationId: 'org-1',
+    })
+
+    expect(pushes).toEqual(['constellations'])
+    expect(runs(readWorkflow(pushWorkflowPath).job)).toEqual([
+      'npm ci',
+      'npx zodiac pull-org',
+      'npx zodiac push',
+    ])
+    expect(runs(readWorkflow(checkWorkflowPath).job)).toEqual([
+      'npm ci',
+      'npx zodiac pull-org',
+      'npx zodiac push --dry-run',
+    ])
+  })
+
+  it('pushes the constellations before the mandates when the project has both', async () => {
+    for (const dir of ['constellation', 'mandates']) {
+      mkdirSync(join(repo, dir))
+      writeFileSync(join(repo, dir, 'index.ts'), 'export {}\n')
+    }
+
+    const { pushWorkflowPath, checkWorkflowPath, pushes } = await initGitHub({
+      rootDir: repo,
+      organizationId: 'org-1',
+    })
+
+    expect(pushes).toEqual(['constellations', 'mandates'])
+
+    const { job } = readWorkflow(pushWorkflowPath)
+    expect(runs(job).slice(2)).toEqual([
+      'npx zodiac push',
+      'npx zodiac mandate push --yes',
+    ])
+    expect(readFileSync(pushWorkflowPath, 'utf8')).toContain(
+      'name: "Push constellations and mandates"'
+    )
+    expect(runs(readWorkflow(checkWorkflowPath).job).slice(2)).toEqual([
+      'npx zodiac push --dry-run',
+      'npx zodiac mandate push --dry-run',
+    ])
+  })
+
   it('writes a config naming the organization when there is none', async () => {
     await initGitHub({ rootDir: repo, organizationId: 'org-1' })
 

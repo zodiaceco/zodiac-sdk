@@ -34,22 +34,36 @@ type InitGitHubOptions = {
 }
 
 type InitGitHubResult = {
-  /** The workflow that pushes the mandates of the default branch. */
+  /** The workflow that pushes what the default branch defines. */
   pushWorkflowPath: string
-  /** The workflow that checks the mandates of pull requests. */
+  /** The workflow that checks what pull requests define. */
   checkWorkflowPath: string
+  /** What the workflows push and check, in the order they do. */
+  pushes: Pushed[]
 }
+
+/** What a project defines for the workflows to push. */
+type Pushed = 'constellations' | 'mandates'
+
+/** Where the CLI looks for each by default, relative to the project. */
+const ENTRYPOINTS: [Pushed, string][] = [
+  ['constellations', 'constellation/index.ts'],
+  ['mandates', 'mandates/index.ts'],
+]
 
 type Organization = { id: string; name?: string }
 
 /**
- * Sets the project up to push its mandates from GitHub Actions: writes one
- * workflow that pushes the mandates of the default branch and one that checks
- * those of pull requests, both exchanging the run's OIDC token for a Zodiac
- * token, and says what an org admin has to do for Zodiac to trust the
- * repository.
+ * Sets the project up to push its constellations and mandates from GitHub
+ * Actions: writes one workflow that pushes those of the default branch and
+ * one that checks those of pull requests, both exchanging the run's OIDC
+ * token for a Zodiac token, and says what an org admin has to do for Zodiac
+ * to trust the repository.
  *
- * Answers with the paths of the workflows.
+ * The workflows push what the project has an entrypoint for at the place the
+ * CLI looks by default, and the mandates when it has neither.
+ *
+ * Answers with the paths of the workflows and what they push.
  */
 export const initGitHub = async (
   options: InitGitHubOptions = {}
@@ -61,7 +75,7 @@ export const initGitHub = async (
 
   if (gitRoot == null) {
     throw new Error(
-      `${rootDir} is not in a git repository. Run \`zodiac init github\` in the checkout of the GitHub repository that holds your mandates.`
+      `${rootDir} is not in a git repository. Run \`zodiac init github\` in the checkout of the GitHub repository that holds your constellations or mandates.`
     )
   }
 
@@ -89,7 +103,10 @@ export const initGitHub = async (
     }
   }
 
+  const pushes = findPushed(rootDir)
+
   const workflowOptions: WorkflowOptions = {
+    pushes,
     apiUrl: appUrl === DEFAULT_APP_URL ? undefined : `${appUrl}/api/v1`,
     branch: await findDefaultBranch(rootDir),
     workingDirectory: relative(gitRoot, rootDir),
@@ -111,7 +128,15 @@ Two steps are left before it can push:
      ${appUrl}/admin/trusted-publishers
   2. Commit and push ${PUSH_WORKFLOW_PATH}, ${CHECK_WORKFLOW_PATH} and ${relative(gitRoot, configPath)}.`)
 
-  return { pushWorkflowPath, checkWorkflowPath }
+  return { pushWorkflowPath, checkWorkflowPath, pushes }
+}
+
+const findPushed = (rootDir: string): Pushed[] => {
+  const found = ENTRYPOINTS.flatMap(([pushed, entrypoint]) =>
+    existsSync(join(rootDir, entrypoint)) ? [pushed] : []
+  )
+
+  return found.length > 0 ? found : ['mandates']
 }
 
 /** `owner/name` of the GitHub repository the origin remote points to. */
@@ -254,7 +279,7 @@ const confirmOverwrite = async (workflowPath: string) => {
   }
 }
 
-/** The branch the mandates are pushed from: the one origin's HEAD names. */
+/** The branch the workflow pushes from: the one origin's HEAD names. */
 const findDefaultBranch = async (dir: string) => {
   const head = await git(dir, [
     'symbolic-ref',
@@ -335,6 +360,7 @@ const pinsPackageManager = (dir: string, name: PackageManager) => {
 }
 
 type WorkflowOptions = {
+  pushes: Pushed[]
   /** Only for an app other than app.zodiac.eco. */
   apiUrl?: string
   branch: string
@@ -343,31 +369,49 @@ type WorkflowOptions = {
   packageManager: DetectedPackageManager
 }
 
+/** The CLI arguments that push each, and that only have Zodiac check it. */
+const COMMANDS: Record<Pushed, { push: string; check: string }> = {
+  constellations: { push: 'push', check: 'push --dry-run' },
+  mandates: { push: 'mandate push --yes', check: 'mandate push --dry-run' },
+}
+
 /**
- * Runs on pushes to the default branch only, so mandates go live once a
- * change has been reviewed and merged.
+ * Runs on pushes to the default branch only, so constellations and mandates
+ * change once a change has been reviewed and merged.
  */
-export const renderPushWorkflow = (options: WorkflowOptions) =>
-  renderWorkflow(options, {
+export const renderPushWorkflow = (options: WorkflowOptions) => {
+  const what = options.pushes.join(' and ')
+
+  return renderWorkflow(options, {
     name: 'Zodiac',
-    description: `Pushes the mandates to Zodiac whenever ${options.branch} changes, so they only
-# go live once a change has been reviewed and merged.`,
+    description: `Pushes the ${what} to Zodiac whenever ${options.branch} changes, so they only
+# change once a change has been reviewed and merged.`,
     on: `  push:
     branches: [${yamlString(options.branch)}]`,
-    job: { id: 'push', name: 'Push mandates' },
-    step: { name: 'Push the mandates', args: 'mandate push --yes' },
+    job: { id: 'push', name: `Push ${what}` },
+    steps: options.pushes.map((pushed) => ({
+      name: `Push the ${pushed}`,
+      args: COMMANDS[pushed].push,
+    })),
   })
+}
 
-/** Has Zodiac check the mandates of a pull request without pushing them. */
-export const renderCheckWorkflow = (options: WorkflowOptions) =>
-  renderWorkflow(options, {
+/** Has Zodiac check what a pull request defines without pushing it. */
+export const renderCheckWorkflow = (options: WorkflowOptions) => {
+  const what = options.pushes.join(' and ')
+
+  return renderWorkflow(options, {
     name: 'Zodiac check',
-    description: `Has Zodiac check the mandates of every pull request, without pushing them.
+    description: `Has Zodiac check the ${what} of every pull request, without pushing them.
 # zodiac.yml pushes them once the pull request is merged into ${options.branch}.`,
     on: `  pull_request:`,
-    job: { id: 'check', name: 'Check mandates' },
-    step: { name: 'Check the mandates', args: 'mandate push --dry-run' },
+    job: { id: 'check', name: `Check ${what}` },
+    steps: options.pushes.map((pushed) => ({
+      name: `Check the ${pushed}`,
+      args: COMMANDS[pushed].check,
+    })),
   })
+}
 
 type WorkflowShape = {
   name: string
@@ -376,12 +420,12 @@ type WorkflowShape = {
   /** The body of the `on:` block. */
   on: string
   job: { id: string; name: string }
-  step: { name: string; args: string }
+  steps: { name: string; args: string }[]
 }
 
 const renderWorkflow = (
   { apiUrl, workingDirectory, packageManager }: WorkflowOptions,
-  { name, description, on, job, step }: WorkflowShape
+  { name, description, on, job, steps }: WorkflowShape
 ) => {
   const exec = EXEC[packageManager.name]
 
@@ -430,10 +474,14 @@ ${
 ${setupSteps(packageManager)}
       - name: Pull the organization
         run: ${exec} pull-org
-
+${steps
+  .map(
+    (step) => `
       - name: ${step.name}
         run: ${exec} ${step.args}
 `
+  )
+  .join('')}`
 }
 
 const EXEC: Record<PackageManager, string> = {
