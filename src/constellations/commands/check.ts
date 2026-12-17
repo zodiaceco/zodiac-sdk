@@ -27,6 +27,7 @@ export async function check(
         label: meta.label,
         chain: meta.chain,
         ...(opts?.source != null && { source: opts.source }),
+        ...(opts?.commit != null && { commit: opts.commit }),
         specification: groupNodes.map((n) => nodeToSpec(n, refs)),
       })
       .catch(rejectAs(meta, groupNodes, refs))

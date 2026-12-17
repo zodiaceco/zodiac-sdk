@@ -50,6 +50,19 @@ describe('push', () => {
     expect(lastPayload().source).toBe('https://github.com/gnosisguild/treasury')
   })
 
+  it('pushes the commit the constellation is pushed from', async () => {
+    const eth = setup()
+
+    const { api, lastPayload } = mockApi()
+    await push([eth.safe['GG DAO']], {
+      api,
+      source: 'https://github.com/gnosisguild/treasury',
+      commit: 'abc123',
+    })
+
+    expect(lastPayload().commit).toBe('abc123')
+  })
+
   it('leaves the source out when it is not given', async () => {
     const eth = setup()
 
@@ -57,6 +70,7 @@ describe('push', () => {
     await push([eth.safe['GG DAO']], { api })
 
     expect(lastPayload()).not.toHaveProperty('source')
+    expect(lastPayload()).not.toHaveProperty('commit')
   })
 
   it('pushes only the fields a reference declares', async () => {

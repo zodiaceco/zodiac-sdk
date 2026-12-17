@@ -15,11 +15,19 @@ export type PushOpts = {
    * url. Zodiac links to it. Leaving it out keeps the source Zodiac holds.
    */
   source?: string
+  /**
+   * The commit of `source` the constellations are pushed from. Pushed with the
+   * token a GitHub workflow exchanged its OIDC token for, `source` and
+   * `commit` have to be the ones the token proves, and the revision shows as
+   * verified.
+   */
+  commit?: string
 }
 
 /**
  * Applies the given nodes as the next revision of the constellations they
- * belong to, and answers with a url per constellation to review and deploy.
+ * belong to, and answers with a url per constellation to review and deploy,
+ * and whether this push changed its latest revision.
  *
  * Each node travels with what it was actually given, never with the onchain
  * state a `pull` filled it with for reading — so a node passed as a bare
@@ -54,6 +62,7 @@ export async function push(
         label: meta.label,
         chain: meta.chain,
         ...(opts?.source != null && { source: opts.source }),
+        ...(opts?.commit != null && { commit: opts.commit }),
         specification,
       })
       .catch(rejectAs(meta, groupNodes, refs))

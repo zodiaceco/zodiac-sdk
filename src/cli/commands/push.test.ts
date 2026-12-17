@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,12 +17,19 @@ import { ConstellationRejectedError } from '../../constellations'
 const mockPush = mock()
 const mockSpecify = mock()
 const mockCheck = mock()
+const mockOpen = mock()
+const mockExchange = mock()
 
 mock.module('../../constellations/commands', () => ({
   ConstellationRejectedError,
   check: mockCheck,
   push: mockPush,
   specify: mockSpecify,
+}))
+mock.module('open', () => ({ default: mockOpen }))
+mock.module('../../api/oidc', () => ({
+  exchangeGitHubOidcToken: mockExchange,
+  canRequestGitHubIdToken: () => true,
 }))
 
 const { pushEntrypoint } = await import('./push')
@@ -40,6 +55,8 @@ describe('pushEntrypoint', () => {
     mockPush.mockReset()
     mockSpecify.mockReset()
     mockCheck.mockReset()
+    mockOpen.mockReset()
+    mockExchange.mockReset()
   })
 
   it('prints what Zodiac refused and fails without a stack trace', async () => {
@@ -376,5 +393,190 @@ describe('pushEntrypoint', () => {
       {},
       expect.objectContaining({ source: 'https://example.com/treasury' })
     )
+  })
+
+  it('pushes the commit it is given', async () => {
+    mockPush.mockResolvedValue([])
+
+    await pushEntrypoint({
+      ...createProject(),
+      openInBrowser: false,
+      source: 'https://example.com/treasury',
+      commit: 'abc123',
+    })
+
+    expect(mockPush).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        source: 'https://example.com/treasury',
+        commit: 'abc123',
+      })
+    )
+  })
+
+  it('pushes the commit the entrypoint is checked out at', async () => {
+    mockPush.mockResolvedValue([])
+
+    const project = createProject()
+    const root = join(project.config, '..')
+    const git = (...args: string[]) =>
+      spawnSync(
+        'git',
+        [
+          '-C',
+          root,
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.com',
+          ...args,
+        ],
+        { encoding: 'utf8' }
+      ).stdout.trim()
+
+    git('init', '--quiet')
+    git('remote', 'add', 'origin', 'git@github.com:gnosisguild/treasury.git')
+    git('add', '.')
+    git('commit', '--quiet', '-m', 'constellation')
+
+    const { GITHUB_SHA, ZODIAC_COMMIT } = process.env
+    delete process.env.GITHUB_SHA
+    delete process.env.ZODIAC_COMMIT
+
+    try {
+      await pushEntrypoint({ ...project, openInBrowser: false })
+    } finally {
+      Object.assign(process.env, { GITHUB_SHA, ZODIAC_COMMIT })
+    }
+
+    expect(mockPush).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ commit: git('rev-parse', 'HEAD') })
+    )
+  })
+
+  it('leaves the commit out when it cannot tell the source', async () => {
+    mockPush.mockResolvedValue([])
+
+    const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, ZODIAC_SOURCE } = process.env
+    delete process.env.GITHUB_SERVER_URL
+    delete process.env.GITHUB_REPOSITORY
+    delete process.env.ZODIAC_SOURCE
+
+    try {
+      await pushEntrypoint({ ...createProject(), openInBrowser: false })
+    } finally {
+      Object.assign(process.env, {
+        GITHUB_SERVER_URL,
+        GITHUB_REPOSITORY,
+        ZODIAC_SOURCE,
+      })
+    }
+
+    expect(mockPush.mock.calls[0]?.[1]).toMatchObject({
+      source: undefined,
+      commit: undefined,
+    })
+  })
+
+  it('opens only the constellations the push changed', async () => {
+    mockPush.mockResolvedValue([
+      { id: '1', url: 'https://app/c/1', changed: true },
+      { id: '2', url: 'https://app/c/2', changed: false },
+    ])
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+
+    try {
+      await pushEntrypoint(createProject())
+
+      expect(log).toHaveBeenCalledWith(
+        'Pushed constellation to: https://app/c/1'
+      )
+      expect(log).toHaveBeenCalledWith(
+        'Constellation is unchanged: https://app/c/2'
+      )
+      expect(mockOpen.mock.calls).toEqual([['https://app/c/1']])
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  describe('in a GitHub workflow without an API key', () => {
+    const proven = {
+      source: 'https://github.com/gnosisguild/treasury',
+      commit: 'def456',
+    }
+
+    /** A project whose config holds no key, outside any git repository. */
+    const createKeylessProject = () => {
+      const project = createProject()
+      writeFileSync(project.config, 'export default {}\n')
+
+      return project
+    }
+
+    const { ZODIAC_API_KEY, ZODIAC_ORGANIZATION_ID } = process.env
+
+    beforeEach(() => {
+      delete process.env.ZODIAC_API_KEY
+      process.env.ZODIAC_ORGANIZATION_ID = 'org-1'
+      mockExchange.mockResolvedValue({
+        token: 'zodiac_oidc_token',
+        expiresAt: '2026-12-08T12:00:00.000Z',
+        ...proven,
+      })
+    })
+
+    afterEach(() => {
+      Object.assign(process.env, { ZODIAC_API_KEY, ZODIAC_ORGANIZATION_ID })
+      if (ZODIAC_API_KEY == null) delete process.env.ZODIAC_API_KEY
+      if (ZODIAC_ORGANIZATION_ID == null) {
+        delete process.env.ZODIAC_ORGANIZATION_ID
+      }
+    })
+
+    it('pushes with the exchanged token, from where the token proves the run is', async () => {
+      mockPush.mockResolvedValue([])
+
+      await pushEntrypoint({ ...createKeylessProject(), openInBrowser: false })
+
+      expect(mockExchange).toHaveBeenCalledWith({ organizationId: 'org-1' })
+      expect(mockPush).toHaveBeenCalledWith(
+        {},
+        { apiKey: 'zodiac_oidc_token', ...proven }
+      )
+    })
+
+    it('has Zodiac check a dry run with the exchanged token', async () => {
+      mockSpecify.mockReturnValue([])
+      mockCheck.mockResolvedValue(undefined)
+      const log = spyOn(console, 'log').mockImplementation(() => {})
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        await pushEntrypoint({ ...createKeylessProject(), dryRun: true })
+      } finally {
+        log.mockRestore()
+        error.mockRestore()
+      }
+
+      expect(mockCheck).toHaveBeenCalledWith(
+        {},
+        { apiKey: 'zodiac_oidc_token', ...proven }
+      )
+    })
+
+    it('refuses a source other than the one the token proves', async () => {
+      await expect(
+        pushEntrypoint({
+          ...createKeylessProject(),
+          openInBrowser: false,
+          source: 'https://example.com/elsewhere',
+        })
+      ).rejects.toThrow(
+        "The source https://example.com/elsewhere is not https://github.com/gnosisguild/treasury, which the workflow's OIDC token proves the constellations come from"
+      )
+      expect(mockPush).not.toHaveBeenCalled()
+    })
   })
 })

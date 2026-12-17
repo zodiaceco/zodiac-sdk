@@ -20,7 +20,8 @@ export type GitHubOidcOptions = {
  * organization has added the workflow's repository as a trusted publisher.
  *
  * The token stands in for an organization API key. `source` and `commit` are
- * what it proves about the run: a mandate pushed with it has to name them.
+ * what it proves about the run: a mandate or constellation pushed with it has
+ * to name them.
  */
 export const exchangeGitHubOidcToken = async ({
   organizationId,

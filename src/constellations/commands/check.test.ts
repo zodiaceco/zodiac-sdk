@@ -15,15 +15,17 @@ describe('check', () => {
     const eth = setup()
     const nodes = { dao: eth.safe['GG DAO'] }
     const source = 'https://github.com/gnosisguild/treasury'
+    const commit = 'abc123'
 
     const { api: pushApi, lastPayload } = mockApi()
-    await push(nodes, { api: pushApi, source })
+    await push(nodes, { api: pushApi, source, commit })
 
     const checkConstellation = mock(() => Promise.resolve({ ok: true }))
     const applyConstellation = mock()
     await check(nodes, {
       api: { checkConstellation, applyConstellation } as any,
       source,
+      commit,
     })
 
     expect(applyConstellation).not.toHaveBeenCalled()
