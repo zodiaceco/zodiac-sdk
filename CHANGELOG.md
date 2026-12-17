@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.13.0...v2.14.0) (2026-12-17)
+
+
+### Features
+
+* push constellations from GitHub Actions with the workflow's OIDC token ([#120](https://github.com/zodiaceco/zodiac-sdk/issues/120)) ([63e40a3](https://github.com/zodiaceco/zodiac-sdk/commit/63e40a3e7c99f644c273952f5f857c8936534aa4))
+
 ## [2.13.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.12.0...v2.13.0) (2026-12-10)
 
 
