@@ -463,6 +463,38 @@ Zodiac refused the constellation "Production". Some policies of this constellati
   • opsRoles ("Ops Roles") › roles › treasury_ops › policy: "Treasury Ops" is a policy on another Roles modifier. Mark this role as that policy too.
 ```
 
+### Planning the deployment
+
+`plan()` takes the nodes a push takes and returns the transactions that
+deploying them would take. Zodiac plans them as it does in the app, but stores
+and sends nothing:
+
+```ts
+import { plan } from '@zodiaceco/sdk'
+
+const [{ accounts, transactions }] = await plan(
+  { ggDao, ggDaoRoles },
+  { setupSafe: '0x…' }
+)
+```
+
+- `transactions` lists, in the order they have to land, who sends which calls.
+  The calls of one transaction are meant to land together, so a Safe sends them
+  as one batch.
+- `accounts` holds every node with the address it will have.
+- `setupSafe` is the account that deploys new nodes, and their addresses can
+  depend on it. It defaults to your personal Safe; an organization API key or a
+  GitHub workflow has to name it, even if only existing accounts change.
+
+A plan is the difference to the latest state of the live chain, so it goes out of
+date when the accounts change. It also knows nothing of a deployment of the same
+constellation that is pending in the app.
+
+To test against the accounts as Zodiac would deploy them, send the calls to a
+fork of the latest block, impersonating each `from`. Do so before anything else
+acts as one of the new accounts: an address that has sent a transaction can no
+longer be deployed to.
+
 ## Mandate API
 
 > [!WARNING]

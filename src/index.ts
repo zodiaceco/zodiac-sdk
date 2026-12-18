@@ -15,9 +15,11 @@ export type { GitHubOidcOptions } from './api/oidc'
 export {
   ConstellationRejectedError,
   constellation,
+  plan,
   push,
 } from './constellations'
 export type {
+  ConstellationPlan,
   Members,
   NodeRef,
   PermissionEntry,

@@ -1,6 +1,8 @@
 import {
   ApplyConstellationPayload,
   ApplyConstellationResult,
+  PlanConstellationPayload,
+  PlanConstellationResult,
 } from '@zodiaceco/api-types'
 import { type UUID } from 'crypto'
 import { ApiClient } from './client'
@@ -33,5 +35,16 @@ export class ConstellationApiClient extends ApiClient {
       `workspace/${workspaceId}/constellation/check`,
       payload
     )
+  }
+
+  /**
+   * Plans the transactions deploying a specification would take, without
+   * storing or sending anything.
+   */
+  planConstellation(
+    workspaceId: UUID,
+    payload: PlanConstellationPayload
+  ): Promise<PlanConstellationResult> {
+    return this.postJson(`workspace/${workspaceId}/constellation/plan`, payload)
   }
 }
