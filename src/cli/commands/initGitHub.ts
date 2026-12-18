@@ -469,7 +469,7 @@ ${
         working-directory: ${yamlString(workingDirectory)}
 `
 }    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
 ${setupSteps(packageManager)}
       - name: Pull the organization
@@ -513,7 +513,7 @@ const setupSteps = ({ name, lockfile, pinnedBy }: DetectedPackageManager) => {
   return [
     ...(name === 'pnpm'
       ? [
-          `      - uses: pnpm/action-setup@v4
+          `      - uses: pnpm/action-setup@v6
         with:
 ${
   pinnedBy == null
@@ -523,7 +523,7 @@ ${
         ]
       : []),
     ...(name === 'bun' ? ['      - uses: oven-sh/setup-bun@v2\n'] : []),
-    `      - uses: actions/setup-node@v4
+    `      - uses: actions/setup-node@v7
         with:
           node-version: 24
 ${cache}`,
