@@ -331,13 +331,14 @@ Each helper covers a different kind of action:
   chain get a transfer of their own. `transfer()` throws on a second target for
   a chain, and on `to` recipients that live on different chains; `push()`
   throws on `to` recipients off the role's chain, and on a bridge to it.
-- `defikit` mirrors the DeFi Kit allow kit — same protocols, verbs and
-  parameters, plus a `label`. A DeFi Kit entry is nothing but its annotation;
-  the permissions behind it are fetched from the annotation's uri at deploy, so
-  `push()` fetches nothing. Protocols and parameters are typed against the
-  Ethereum kit, the widest of the chains DeFi Kit serves, as of the DeFi Kit
-  release the SDK was built with — the SDK carries those types itself and does
-  not install DeFi Kit.
+- `defikit` allows common interactions with popular DeFi protocols, such as
+  depositing into Aave, without working out the contracts and calls yourself.
+  The actions come from [DeFi Kit](https://kit.kpk.io), a catalog of DeFi
+  protocols and actions maintained by kpk. Pick one as
+  `defikit.<protocol>.<action>()`; your editor completes the protocols, actions
+  and parameters. They are typed after the catalog for Ethereum, and other
+  chains offer fewer of them. Zodiac fetches the permissions behind an action
+  from DeFi Kit when you deploy, so there is nothing else to install.
 - `custom()` labels a bag of plain `allow`-kit permissions — everything the
   other helpers don't cover. It takes permissions, not other actions.
 
