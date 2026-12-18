@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.15.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.14.0...v2.15.0) (2026-12-18)
+
+
+### Features
+
+* plan the transactions that deploy a constellation ([#124](https://github.com/zodiaceco/zodiac-sdk/issues/124)) ([417822f](https://github.com/zodiaceco/zodiac-sdk/commit/417822fca6d7c460be181b0ca346981cafa7685c))
+
+
+### Bug Fixes
+
+* **cli:** write a GitHub workflow whose actions run on Node.js 24 ([#122](https://github.com/zodiaceco/zodiac-sdk/issues/122)) ([51b0aaa](https://github.com/zodiaceco/zodiac-sdk/commit/51b0aaa58b28cffbec040a2af93d71a4b92c0e89))
+
 ## [2.14.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.13.0...v2.14.0) (2026-12-17)
 
 
