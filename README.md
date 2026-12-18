@@ -71,18 +71,18 @@ This generates typed data in `.zodiac/` at your project root with your org's use
 
 ## Lifecycle
 
-State lives in three places — your code, the Zodiac OS database, and chain — and each command moves it in one direction:
+State lives in three places — your code, the Zodiac database, and chain — and each command moves it in one direction:
 
 ```
-your code  ──push──▶  Zodiac OS (revisions)  ──deploy (in the app)──▶  chain
-your code  ◀──pull──  Zodiac OS  ◀──────────────indexing────────────  chain
+your code  ──push──▶  Zodiac (revisions)  ──deploy (in the app)──▶  chain
+your code  ◀──pull──  Zodiac  ◀──────────────indexing────────────  chain
 ```
 
 **`pull` reads, never writes.** It fetches your org's users and every account that exists on chain, and generates `.zodiac/`. A referenced node comes filled with its live on-chain state (owners, threshold, roles) so it reads well in the editor — that state is for reading, not something your code has declared.
 
 **`push` writes to the database, never to chain.** It stores your nodes as the constellation's next _revision_ and answers with a link to review it in the app. Re-pushing before a deployment replaces the pending revision rather than stacking new ones. Only what your code explicitly declares is stored: a bare reference like `eth.safe['Treasury']` travels as identity only, so an owner added through the app since your last pull is not silently reverted — while `eth.safe['Treasury']({ threshold: 3 })` declares exactly that field. Within a roles mod, unmentioned roles and allowances stay untouched; passing `null` for a key clears it.
 
-**Deploying happens in the app.** The review page diffs the revision against on-chain state and derives addresses for new nodes from the personal Safe of whoever triggers the deployment — so until a deployment settles them, two people looking at the same constellation see different addresses for new nodes. Deploying registers the accounts in Zodiac OS and executes the transactions. A constellation moves Draft → Pending → Deployed, and the next push starts a new revision back at Draft.
+**Deploying happens in the app.** The review page diffs the revision against on-chain state and derives addresses for new nodes from the personal Safe of whoever triggers the deployment — so until a deployment settles them, two people looking at the same constellation see different addresses for new nodes. Deploying registers the accounts in Zodiac and executes the transactions. A constellation moves Draft → Pending → Deployed, and the next push starts a new revision back at Draft.
 
 **Then pull again.** Once the new accounts have been seen on chain, the next `pull` includes them, keyed by label per chain — from that point on, reference them (`eth.safe['New Safe']`) instead of re-declaring them with a `nonce`. A project's `push` script runs `zodiac pull` first (`zodiac pull && zodiac push`), so this mostly takes care of itself. The case to avoid is pushing from a stale checkout where an already-deployed node is still declared by `nonce`: the original deployer would re-derive the same address, but anyone else deploying that revision would create a duplicate account. Code that keeps declaring a deployed node, such as one pushed to several orgs, pins it by `address` instead (see [Binding by address](#binding-by-address)).
 
@@ -414,7 +414,7 @@ in the Zodiac app for the rest of your org:
 
 ### Pushing the constellation
 
-The `push()` function takes all nodes and sends them to the Zodiac OS API. Pass either a named object (keys become refs) or an array:
+The `push()` function takes all nodes and sends them to the Zodiac API. Pass either a named object (keys become refs) or an array:
 
 ```ts
 import { push } from '@zodiaceco/sdk'
