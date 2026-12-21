@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test'
-import { describeChanges, describeHint, type AddressBookEntry } from './changes'
+import {
+  describeChanges,
+  describeHint,
+  findContradictions,
+  type AddressBookEntry,
+} from './changes'
 
 const address = '0xaaaa00000000000000000000000000000000aaaa'
 
@@ -83,5 +88,62 @@ describe('describeHint', () => {
   On every chain: renames "M" to "N".
   On chain 100: keeps its own name "G".
 Ignore this if that is what you want, or use the address book's name.`)
+  })
+})
+
+describe('findContradictions', () => {
+  it('refuses an address declared under two names on one chain', () => {
+    expect(
+      findContradictions([
+        { address, name: 'Partner treasury2', chains: [1] },
+        { address, name: 'Partner vault2', chains: [1] },
+      ])
+    ).toEqual([
+      `${address} on chain 1 is declared as "Partner treasury2" and "Partner vault2".`,
+    ])
+  })
+
+  it('refuses one name for two addresses on one chain', () => {
+    const other = '0xbbbb00000000000000000000000000000000bbbb'
+
+    expect(
+      findContradictions([
+        { address, name: 'Treasury', chains: 'all' },
+        { address: other, name: 'Treasury', chains: 'all' },
+      ])
+    ).toEqual([
+      `"Treasury" on every chain is declared for ${address} and ${other}.`,
+    ])
+  })
+
+  it('accepts the same declaration twice', () => {
+    expect(
+      findContradictions([
+        { address, name: 'N', chains: [1] },
+        { address, name: 'N', chains: [1] },
+      ])
+    ).toEqual([])
+  })
+
+  it('accepts one name on different chains for different addresses', () => {
+    expect(
+      findContradictions([
+        { address, name: 'Treasury', chains: [1] },
+        {
+          address: '0xbbbb00000000000000000000000000000000bbbb',
+          name: 'Treasury',
+          chains: [100],
+        },
+      ])
+    ).toEqual([])
+  })
+
+  it('accepts a chain naming an address otherwise than every chain', () => {
+    expect(
+      findContradictions([
+        { address, name: 'Ops', chains: 'all' },
+        { address, name: 'Ops (Gnosis)', chains: [100] },
+      ])
+    ).toEqual([])
   })
 })

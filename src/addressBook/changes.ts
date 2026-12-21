@@ -127,3 +127,45 @@ export const describeHint = (
 
 const on = (chain: ChainId | 'all') =>
   chain === 'all' ? 'On every chain' : `On chain ${chain}`
+
+/**
+ * Declarations the address book could not take together: on one chain, an
+ * address under two names, or one name for two addresses. `zodiac push`
+ * refuses them before sending anything, since no type sees two declarations
+ * at once. A name for every chain next to a chain's own name is no
+ * contradiction: the chain shows its own.
+ */
+export const findContradictions = (
+  declarations: readonly AddressDeclaration[]
+): string[] => {
+  const namesOf = new Map<string, Set<string>>()
+  const addressesOf = new Map<string, Set<string>>()
+
+  for (const { address, name, chains } of declarations) {
+    for (const chain of chains === 'all' ? ['all' as const] : chains) {
+      collect(
+        namesOf,
+        `${address.toLowerCase()} ${on(chain).toLowerCase()}`,
+        `"${name}"`
+      )
+      collect(
+        addressesOf,
+        `"${name}" ${on(chain).toLowerCase()}`,
+        address.toLowerCase()
+      )
+    }
+  }
+
+  return [
+    ...contradicting(namesOf, 'is declared as'),
+    ...contradicting(addressesOf, 'is declared for'),
+  ]
+}
+
+const collect = (index: Map<string, Set<string>>, key: string, value: string) =>
+  index.set(key, (index.get(key) ?? new Set()).add(value))
+
+const contradicting = (index: Map<string, Set<string>>, verb: string) =>
+  [...index]
+    .filter(([, values]) => values.size > 1)
+    .map(([key, values]) => `${key} ${verb} ${[...values].join(' and ')}.`)
