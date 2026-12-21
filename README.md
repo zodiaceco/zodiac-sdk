@@ -496,20 +496,21 @@ lands, Zodiac records the pushed nodes as the constellation's accounts, under
 the names you gave them, and Safes with `vault: true` as vaults of the
 workspace.
 
-**Managed from code.** Some vaults and policies are then managed by the
-constellation:
+**Managed from code.** A Safe you push that is a vault of the workspace is
+managed by the constellation once the deployment lands, whether or not the
+deployment changed it. Its name then comes from your code, and its owners and
+threshold from what the deployment left on chain. `vault: true` only decides
+whether a Safe is listed as a vault. A policy is
+managed by the constellation once a deployment writes its role to a Roles mod.
 
-- a vault, when the constellation sets its owners, threshold or modules and a
-  deployment changed its Safe;
-- a policy, when a deployment wrote its role to a Roles mod.
-
-The app marks them as managed from code and links to the constellation. It
+The app marks both as managed from code and links to the constellation. It
 doesn't let anyone edit there what the code defines, such as a vault's owners
 and threshold, or a policy's members and permissions: change them in your code
-and push. If another constellation later changes the same Safe or role on chain,
-that one manages it from then on. A vault the code no longer sets up goes back
-to the app as it is. A policy stays with the constellation as its last
-deployment left it, so the app and the code never both write the same role.
+and push. Deploying a constellation that takes over a vault or policy from the
+app or from another constellation says so before you sign. A vault you stop
+pushing goes back to the app as it is. A policy stays with the constellation as
+its last deployment left it, so the app and the code never both write the same
+role.
 
 ### Pushing the constellation
 
