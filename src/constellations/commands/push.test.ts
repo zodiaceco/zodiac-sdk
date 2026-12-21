@@ -505,6 +505,52 @@ describe('push', () => {
     })
   })
 
+  describe('a name the workspace has no account for', () => {
+    it('is no account to refer to', async () => {
+      const eth = setup()
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['Tresury'],
+      })
+
+      const { api } = mockApi()
+      expect(push({ roles }, { api })).rejects.toThrow(
+        'There is no Safe named "Tresury" on chain 1 in this workspace. Check the name, or run `zodiac pull` if it was created since. To create a new Safe, call it with its configuration: `safe[\'Tresury\']({ nonce, threshold, owners })`.'
+      )
+    })
+
+    it('is no account to push', async () => {
+      const eth = setup()
+
+      const { api } = mockApi()
+      expect(push({ safe: eth.safe['Tresury'] }, { api })).rejects.toThrow(
+        'There is no Safe named "Tresury" on chain 1 in this workspace.'
+      )
+    })
+
+    it('needs what a new node is created with', async () => {
+      const eth = setup()
+      // @ts-expect-error a new Safe needs a nonce and owners
+      const safe = eth.safe['New Safe']({ threshold: 1 })
+
+      const { api } = mockApi()
+      expect(push({ safe }, { api })).rejects.toThrow(
+        '"New Safe" is a new Safe, so it also needs `nonce` and `owners`. If you meant an existing account, check the name, or run `zodiac pull` if it was created since.'
+      )
+    })
+
+    it('needs what a new Delay mod is created with', async () => {
+      const eth = setup()
+      // @ts-expect-error a new Delay mod needs a cooldown and expiration
+      const delay = eth.delay['New Delay']({ nonce: 0n })
+
+      const { api } = mockApi()
+      expect(push({ delay }, { api })).rejects.toThrow(
+        '"New Delay" is a new Delay mod, so it also needs `cooldown` and `expiration`.'
+      )
+    })
+  })
+
   // A ref only means something within its own constellation, where refs are
   // unique: another constellation may use the same one for another node.
   it('refers to a node of another constellation on its chain by its address', () => {
@@ -759,7 +805,7 @@ describe('push', () => {
   it('resolves refs in owners and modules arrays', async () => {
     const eth = setup()
     const dao = eth.safe['GG DAO']
-    const roles = eth.roles['GG DAO']
+    const roles = eth.delay['Timelock']
 
     const newSafe = eth.safe['New Safe']({
       nonce: 0n,

@@ -498,9 +498,9 @@ workspace.
 
 **Managed from code.** A Safe you push that is a vault of the workspace is
 managed by the constellation once the deployment lands, whether or not the
-deployment changed it. Its name then comes from your code, and its owners and
-threshold from what the deployment left on chain. `vault: true` only decides
-whether a Safe is listed as a vault. A policy is
+deployment changed it. Its name, and the owners and threshold you set, then
+come from your code. `vault: true` only decides whether a Safe is listed as a
+vault. A policy is
 managed by the constellation once a deployment writes its role to a Roles mod.
 
 The app marks both as managed from code and links to the constellation. It

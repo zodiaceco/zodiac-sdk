@@ -35,6 +35,8 @@ export function nodeToSpec(
   node: ConstellationNodeInternal,
   refs: RefsIndex
 ): ApplyConstellationPayload['specification'][number] {
+  assertAccountOrCreation(node)
+
   const { id, _constellation, _declared, ...rest } = node as Record<string, any>
   // A node built by hand rather than through an accessor says nothing about
   // what it declares, so there is nothing to go on and everything travels.
@@ -235,12 +237,75 @@ function referenceTo(
     return `$${ref}`
   }
 
+  assertAccountOrCreation(node)
   invariant(
-    'address' in node && typeof node.address === 'string',
+    hasAddress(node),
     `Node "${node.label}" is new, so it has to be pushed together with the nodes that refer to it. You might be missing an export statement.`
   )
 
   return node.address.toLowerCase()
+}
+
+const KINDS = {
+  SAFE: {
+    name: 'Safe',
+    accessor: 'safe',
+    required: ['nonce', 'threshold', 'owners'],
+    example: ['nonce', 'threshold', 'owners'],
+  },
+  ROLES: {
+    name: 'Roles mod',
+    accessor: 'roles',
+    required: ['nonce'],
+    example: ['nonce', 'target'],
+  },
+  DELAY: {
+    name: 'Delay mod',
+    accessor: 'delay',
+    required: ['nonce', 'cooldown', 'expiration'],
+    example: ['nonce', 'target', 'cooldown', 'expiration'],
+  },
+} as const
+
+/**
+ * A node is an account the workspace has, or one to create. A bare access to a
+ * name the last pull didn't know declares nothing, so it is neither: most
+ * likely a typo, or an account created since. A node that declares something
+ * but has no address is created, and needs what it is created with.
+ */
+function assertAccountOrCreation(node: ConstellationNodeInternal) {
+  if (hasAddress(node)) {
+    return
+  }
+
+  const kind = KINDS[node.type]
+  const fields = node as Record<string, unknown>
+
+  invariant(
+    !Array.isArray(node._declared) || node._declared.length > 0,
+    `There is no ${kind.name} named "${node.label}" on chain ${node.chain} in this workspace. Check the name, or run \`zodiac pull\` if it was created since. To create a new ${kind.name}, call it with its configuration: \`${kind.accessor}['${node.label}']({ ${kind.example.join(', ')} })\`.`
+  )
+
+  const missing = kind.required.filter((field) => fields[field] == null)
+
+  invariant(
+    missing.length === 0,
+    `"${node.label}" is a new ${kind.name}, so it also needs ${listFields(missing)}. If you meant an existing account, check the name, or run \`zodiac pull\` if it was created since.`
+  )
+}
+
+function hasAddress(
+  node: ConstellationNodeInternal
+): node is ConstellationNodeInternal & { address: string } {
+  return 'address' in node && typeof node.address === 'string'
+}
+
+function listFields(fields: readonly string[]) {
+  const quoted = fields.map((field) => `\`${field}\``)
+
+  return quoted.length === 1
+    ? quoted[0]
+    : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`
 }
 
 /**
