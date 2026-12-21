@@ -173,7 +173,7 @@ const eth = constellation({
 })
 ```
 
-To cover several chains or workspaces, call `constellation()` once for each. One file can export nodes of all of them, and `zodiac push` opens a review page for each constellation. A node can only refer to nodes of its own constellation. To name an account that another constellation declares, use its address.
+To cover several chains or workspaces, call `constellation()` once for each. One file can export nodes of all of them, and `zodiac push` opens a review page for each constellation. A node can refer to an account of another constellation on its own chain: it then stands for the account's address.
 
 ### Referencing existing accounts
 
@@ -487,8 +487,21 @@ import { push } from '@zodiaceco/sdk'
 await push({ ggDao, ggDaoRoles, newSafe, newRoles })
 ```
 
-Include every node that another one refers to. `push()` uses the API key in the
-`ZODIAC_API_KEY` environment variable, or the one you pass:
+What you push is what the constellation is made of. A node you only refer to,
+without pushing it, is an account outside of it, and stands for its address:
+the constellation neither names it nor configures it, and it isn't listed as a
+vault from this push. Push a node to make it part of the constellation, even
+when you leave it as it is. A new node has no address before it is deployed,
+so a node that refers to one has to be pushed together with it.
+
+```ts
+const ggDao = eth.safe['GG DAO'] // not exported: sent as its address
+
+export const newRoles = eth.roles['New Roles']({ nonce: 0n, target: ggDao })
+```
+
+`push()` uses the API key in the `ZODIAC_API_KEY` environment variable, or the
+one you pass:
 
 ```ts
 await push({ ggDao, newRoles }, { apiKey: '…' })

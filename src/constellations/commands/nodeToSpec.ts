@@ -9,7 +9,12 @@ import {
   PermissionEntry,
   toAnnotation,
 } from '../permissionEntries'
-import { isConstellationNode, labelKey, RefsIndex } from './groupNodes'
+import {
+  constellationKey,
+  isConstellationNode,
+  labelKey,
+  RefsIndex,
+} from './groupNodes'
 
 /**
  * What situates a node rather than configures it: which account it is, and how
@@ -47,12 +52,12 @@ export function nodeToSpec(
     if (node.type === 'ROLES' && key === 'roles' && value != null) {
       spec.roles = describeRoles(
         value as Record<string, RoleDef | null>,
-        node.chain,
+        node,
         refs
       )
       continue
     }
-    spec[key] = resolveRefs(value, refs)
+    spec[key] = resolveRefs(value, node, refs)
   }
 
   spec.ref = refs.byIdentity.get(node)
@@ -72,9 +77,11 @@ export function nodeToSpec(
  */
 function describeRoles(
   roles: Record<string, RoleDef | null>,
-  chain: ChainId,
+  node: ConstellationNodeInternal,
   refs: RefsIndex
 ): Record<string, unknown> {
+  const { chain } = node
+
   return Object.fromEntries(
     Object.entries(roles).map(([key, def]) => {
       if (def == null) {
@@ -85,13 +92,13 @@ function describeRoles(
         key,
         {
           key,
-          members: resolveRefs(def.members, refs),
+          members: resolveRefs(def.members, node, refs),
           ...(def.policy != null && { policy: def.policy }),
           ...(def.description != null && { description: def.description }),
           permissions: def.permissions.map((entry) => {
             assertRecipientChains(entry, chain)
 
-            return resolveRefs(describeEntry(entry, key, chain), refs)
+            return resolveRefs(describeEntry(entry, key, chain), node, refs)
           }),
         },
       ] as const
@@ -172,24 +179,29 @@ function settlePermission(permission: ConstellationPermission, role: string) {
   }
 }
 
-function resolveRefs(value: unknown, refs: RefsIndex): unknown {
+/**
+ * Replaces the nodes `from` refers to. A node pushed in the same
+ * constellation is part of it and is referenced by its ref. Any other is an
+ * account outside of it and stands for its address, so only a new node, which
+ * has none until it is deployed, has to be pushed.
+ */
+function resolveRefs(
+  value: unknown,
+  from: ConstellationNodeInternal,
+  refs: RefsIndex
+): unknown {
   if (isConstellationNode(value)) {
-    const ref = refs.byIdentity.get(value) ?? refs.byLabel.get(labelKey(value))
-    invariant(
-      ref != null,
-      `Node "${value.label}" is referenced but not included in the push() call. You might be missing an export statement.`
-    )
-    return `$${ref}`
+    return referenceTo(value, from, refs)
   }
 
   if (Array.isArray(value)) {
-    return value.map((v) => resolveRefs(v, refs))
+    return value.map((v) => resolveRefs(v, from, refs))
   }
 
   if (typeof value === 'object' && value !== null) {
     const resolved: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value)) {
-      resolved[k] = resolveRefs(v, refs)
+      resolved[k] = resolveRefs(v, from, refs)
     }
     return resolved
   }
@@ -200,6 +212,34 @@ function resolveRefs(value: unknown, refs: RefsIndex): unknown {
   }
 
   return value
+}
+
+function referenceTo(
+  node: ConstellationNodeInternal,
+  from: ConstellationNodeInternal,
+  refs: RefsIndex
+): string {
+  invariant(
+    node.chain === from.chain,
+    `Node "${node.label}" is on chain ${node.chain}, but "${from.label}" is on chain ${from.chain}. A node can only refer to accounts on its own chain.`
+  )
+
+  const ref =
+    constellationKey(node._constellation) ===
+    constellationKey(from._constellation)
+      ? (refs.byIdentity.get(node) ?? refs.byLabel.get(labelKey(node)))
+      : undefined
+
+  if (ref != null) {
+    return `$${ref}`
+  }
+
+  invariant(
+    'address' in node && typeof node.address === 'string',
+    `Node "${node.label}" is new, so it has to be pushed together with the nodes that refer to it. You might be missing an export statement.`
+  )
+
+  return node.address.toLowerCase()
 }
 
 function stringifyBigints(value: unknown): unknown {
