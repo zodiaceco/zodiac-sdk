@@ -400,19 +400,213 @@ describe('push', () => {
     expect(entry.permissions[0].targetAddress).toEqual('$safe')
   })
 
-  it('throws when a referenced node is not in the push list', async () => {
-    const eth = setup()
-    const dao = eth.safe['GG DAO']
-    const roles = eth.roles['New Roles']({
-      nonce: 0n,
-      target: dao,
-      owner: dao,
-      avatar: dao,
+  // What a push includes is what the constellation is made of. A node it only
+  // refers to is an account outside of it, named by the address it lives at.
+  describe('a node that is not pushed', () => {
+    it('is referenced by its address', async () => {
+      const eth = setup()
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['GG DAO'],
+      })
+
+      const { api, lastPayload } = mockApi()
+      await push({ roles }, { api })
+
+      const { specification } = lastPayload()
+
+      expect(specification).toHaveLength(1)
+      expect(specification[0]).toMatchObject({
+        target: '0xcccc00000000000000000000000000000000cccc',
+        owner: '0xcccc00000000000000000000000000000000cccc',
+        avatar: '0xcccc00000000000000000000000000000000cccc',
+      })
     })
 
+    it('is referenced by the address it is bound to', async () => {
+      const eth = setup()
+      const existing = eth.safe['Existing Safe']({
+        address: '0x88A51CcB262d04B334065Ad425928dF79c4CB7d7',
+      })
+      const roles = eth.roles['New Roles']({ nonce: 0n, target: existing })
+
+      const { api, lastPayload } = mockApi()
+      await push({ roles }, { api })
+
+      expect(lastPayload().specification[0]).toMatchObject({
+        target: '0x88a51ccb262d04b334065ad425928df79c4cb7d7',
+      })
+    })
+
+    it('is a member by its address', async () => {
+      const eth = setup()
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: '0xcccc00000000000000000000000000000000cccc',
+        roles: {
+          ops: { members: [eth.safe['GG DAO']], permissions: [] },
+        },
+      })
+
+      const { api, lastPayload } = mockApi()
+      await push({ roles }, { api })
+
+      expect(lastPayload().specification[0].roles.ops.members).toEqual([
+        '0xcccc00000000000000000000000000000000cccc',
+      ])
+    })
+
+    // Two accounts may share a name, and only their addresses tell them apart.
+    it('is told apart by its address from a pushed account of the same name', async () => {
+      const eth = setup()
+      const pushed = eth.safe['Twin']({
+        address: '0x1111000000000000000000000000000000001111',
+      })
+      const other = eth.safe['Twin']({
+        address: '0x2222000000000000000000000000000000002222',
+      })
+      const roles = eth.roles['New Roles']({ nonce: 0n, target: other })
+
+      const { api, lastPayload } = mockApi()
+      await push({ pushed, roles }, { api })
+
+      expect(lastPayload().specification[1]).toMatchObject({
+        target: '0x2222000000000000000000000000000000002222',
+      })
+    })
+
+    it('is referenced by its ref when the same account is pushed', async () => {
+      const eth = setup()
+      const dao = eth.safe['GG DAO']({ threshold: 2 })
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['GG DAO'],
+      })
+
+      const { api, lastPayload } = mockApi()
+      await push({ dao, roles }, { api })
+
+      expect(lastPayload().specification[1]).toMatchObject({ target: '$dao' })
+    })
+
+    it('is not mistaken for a pushed account of the same name', async () => {
+      const eth = setup()
+      const twin = eth.safe['Twin']({
+        address: '0xeeee00000000000000000000000000000000eeee',
+      })
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['Twin']({
+          nonce: 0n,
+          threshold: 1,
+          owners: ['0xaaaa00000000000000000000000000000000aaaa'],
+        }),
+      })
+
+      const { api } = mockApi()
+      expect(push({ twin, roles }, { api })).rejects.toThrow(
+        'Node "Twin" is new, so it has to be pushed together with the nodes that refer to it.'
+      )
+    })
+
+    it('has to be pushed when it is new', async () => {
+      const eth = setup()
+      const safe = eth.safe['New Safe']({
+        nonce: 0n,
+        threshold: 1,
+        owners: ['0xaaaa00000000000000000000000000000000aaaa'],
+      })
+      const roles = eth.roles['New Roles']({ nonce: 0n, target: safe })
+
+      const { api } = mockApi()
+      expect(push({ roles }, { api })).rejects.toThrow(
+        'Node "New Safe" is new, so it has to be pushed together with the nodes that refer to it. You might be missing an export statement.'
+      )
+    })
+  })
+
+  describe('a name the workspace has no account for', () => {
+    it('is no account to refer to', async () => {
+      const eth = setup()
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['Tresury'],
+      })
+
+      const { api } = mockApi()
+      expect(push({ roles }, { api })).rejects.toThrow(
+        'There is no Safe named "Tresury" on chain 1 in this workspace. Check the name, or run `zodiac pull` if it was created since. To create a new Safe, call it with its configuration: `safe[\'Tresury\']({ nonce, threshold, owners })`.'
+      )
+    })
+
+    it('is no account to push', async () => {
+      const eth = setup()
+
+      const { api } = mockApi()
+      expect(push({ safe: eth.safe['Tresury'] }, { api })).rejects.toThrow(
+        'There is no Safe named "Tresury" on chain 1 in this workspace.'
+      )
+    })
+
+    it('needs what a new node is created with', async () => {
+      const eth = setup()
+      // @ts-expect-error a new Safe needs a nonce and owners
+      const safe = eth.safe['New Safe']({ threshold: 1 })
+
+      const { api } = mockApi()
+      expect(push({ safe }, { api })).rejects.toThrow(
+        '"New Safe" is a new Safe, so it also needs `nonce` and `owners`. If you meant an existing account, check the name, or run `zodiac pull` if it was created since.'
+      )
+    })
+
+    it('needs what a new Delay mod is created with', async () => {
+      const eth = setup()
+      // @ts-expect-error a new Delay mod needs a cooldown and expiration
+      const delay = eth.delay['New Delay']({ nonce: 0n })
+
+      const { api } = mockApi()
+      expect(push({ delay }, { api })).rejects.toThrow(
+        '"New Delay" is a new Delay mod, so it also needs `cooldown` and `expiration`.'
+      )
+    })
+  })
+
+  // A ref only means something within its own constellation, where refs are
+  // unique: another constellation may use the same one for another node.
+  it('refers to a node of another constellation on its chain by its address', () => {
+    const eth = setup()
+    const other = constellation(
+      { workspace: 'GG', label: 'other', chain: 1 },
+      { codegen }
+    )
+    const dao = other.safe['GG DAO']
+    const roles = eth.roles['New Roles']({ nonce: 0n, target: dao })
+
+    const specifications = specify({ dao, roles })
+    const test = specifications.find(({ label }) => label === 'test')
+
+    expect(test?.specification).toEqual([
+      expect.objectContaining({
+        ref: 'roles',
+        target: '0xcccc00000000000000000000000000000000cccc',
+      }),
+    ])
+  })
+
+  it('refuses a node of another chain', async () => {
+    const eth = setup()
+    const gno = constellation(
+      { workspace: 'GG', label: 'test', chain: 100 },
+      { codegen }
+    )
+    const safe = gno.safe['On Gnosis']({
+      address: '0x88A51CcB262d04B334065Ad425928dF79c4CB7d7',
+    })
+    const roles = eth.roles['New Roles']({ nonce: 0n, target: safe })
+
     const { api } = mockApi()
-    expect(push([roles], { api })).rejects.toThrow(
-      'Node "GG DAO" is referenced but not included in the push() call. You might be missing an export statement.'
+    expect(push({ roles }, { api })).rejects.toThrow(
+      'Node "On Gnosis" is on chain 100, but "New Roles" is on chain 1. A node can only refer to accounts on its own chain.'
     )
   })
 
@@ -631,7 +825,7 @@ describe('push', () => {
   it('resolves refs in owners and modules arrays', async () => {
     const eth = setup()
     const dao = eth.safe['GG DAO']
-    const roles = eth.roles['GG DAO']
+    const roles = eth.delay['Timelock']
 
     const newSafe = eth.safe['New Safe']({
       nonce: 0n,

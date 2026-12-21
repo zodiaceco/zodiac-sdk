@@ -173,7 +173,7 @@ const eth = constellation({
 })
 ```
 
-To cover several chains or workspaces, call `constellation()` once for each. One file can export nodes of all of them, and `zodiac push` opens a review page for each constellation. A node can only refer to nodes of its own constellation. To name an account that another constellation declares, use its address.
+To cover several chains or workspaces, call `constellation()` once for each. One file can export nodes of all of them, and `zodiac push` opens a review page for each constellation. A node can refer to an account of another constellation on its own chain: it then stands for the account's address.
 
 ### Referencing existing accounts
 
@@ -477,6 +477,41 @@ in the Zodiac app what you mark:
   same everywhere. Each Roles mod counts its allowances separately, so a policy
   on three vaults has three budgets of every allowance it uses.
 
+### What a constellation is made of
+
+A constellation is made of the nodes you push. A node you only refer to,
+without pushing it, is an account outside of it and stands for its address. A
+new node has no address before it is deployed, so a node that refers to one has
+to be pushed together with it.
+
+```ts
+const ggDao = eth.safe['GG DAO'] // not pushed: sent as its address
+
+export const newRoles = eth.roles['New Roles']({ nonce: 0n, target: ggDao })
+```
+
+Of a node you push, the constellation decides only what you declare (see
+[How changes reach the chain](#how-changes-reach-the-chain)). Once a deployment
+lands, Zodiac records the pushed nodes as the constellation's accounts, under
+the names you gave them, and Safes with `vault: true` as vaults of the
+workspace.
+
+**Managed from code.** A Safe you push that is a vault of the workspace is
+managed by the constellation once the deployment lands, whether or not the
+deployment changed it. Its name, and the owners and threshold you set, then
+come from your code. `vault: true` only decides whether a Safe is listed as a
+vault. A policy is
+managed by the constellation once a deployment writes its role to a Roles mod.
+
+The app marks both as managed from code and links to the constellation. It
+doesn't let anyone edit there what the code defines, such as a vault's owners
+and threshold, or a policy's members and permissions: change them in your code
+and push. Deploying a constellation that takes over a vault or policy from the
+app or from another constellation says so before you sign. A vault you stop
+pushing goes back to the app as it is. A policy stays with the constellation as
+its last deployment left it, so the app and the code never both write the same
+role.
+
 ### Pushing the constellation
 
 `zodiac push` pushes every named export of `constellation/index.ts`. To push from a script of your own, call `push()` with the nodes:
@@ -487,8 +522,8 @@ import { push } from '@zodiaceco/sdk'
 await push({ ggDao, ggDaoRoles, newSafe, newRoles })
 ```
 
-Include every node that another one refers to. `push()` uses the API key in the
-`ZODIAC_API_KEY` environment variable, or the one you pass:
+`push()` uses the API key in the `ZODIAC_API_KEY` environment variable, or the
+one you pass:
 
 ```ts
 await push({ ggDao, newRoles }, { apiKey: '…' })

@@ -44,6 +44,7 @@ const IDENTIFIER = /^(?:[a-zA-Z_][a-zA-Z0-9_$]*|\d+)$/
 export type RefsIndex = {
   byIdentity: Map<ConstellationNodeInternal, string>
   byLabel: Map<string, string>
+  byAddress: Map<string, string>
 }
 
 function deriveRefs(
@@ -51,6 +52,7 @@ function deriveRefs(
 ): RefsIndex {
   const byIdentity = new Map<ConstellationNodeInternal, string>()
   const byLabel = new Map<string, string>()
+  const byAddress = new Map<string, string>()
 
   // Refs per constellation: an explicit `ref` can repeat one that another
   // node is keyed by, which a key alone never could.
@@ -73,7 +75,15 @@ function deriveRefs(
     taken.set(scoped, node)
 
     byIdentity.set(node, ref)
-    byLabel.set(labelKey(node), ref)
+
+    // An account is told apart by its address, since accounts may share a
+    // name; only a new node, which has none yet, goes by its name.
+    const key = addressKey(node)
+    if (key == null) {
+      byLabel.set(labelKey(node), ref)
+    } else {
+      byAddress.set(key, ref)
+    }
   }
 
   if (Array.isArray(nodes)) {
@@ -95,7 +105,7 @@ function deriveRefs(
     }
   }
 
-  return { byIdentity, byLabel }
+  return { byIdentity, byLabel, byAddress }
 }
 
 export function constellationKey(meta: ConstellationMeta): string {
@@ -104,6 +114,13 @@ export function constellationKey(meta: ConstellationMeta): string {
 
 export function labelKey(node: ConstellationNodeInternal): string {
   return `${constellationKey(node._constellation)}:${node.type}:${node.label}`
+}
+
+/** Null for a new node, which has no address until it is deployed. */
+export function addressKey(node: ConstellationNodeInternal): string | null {
+  return 'address' in node && typeof node.address === 'string'
+    ? `${constellationKey(node._constellation)}:${node.type}:${node.address.toLowerCase()}`
+    : null
 }
 
 export function isConstellationNode(

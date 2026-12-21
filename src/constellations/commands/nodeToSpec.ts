@@ -9,7 +9,13 @@ import {
   PermissionEntry,
   toAnnotation,
 } from '../permissionEntries'
-import { isConstellationNode, labelKey, RefsIndex } from './groupNodes'
+import {
+  addressKey,
+  constellationKey,
+  isConstellationNode,
+  labelKey,
+  RefsIndex,
+} from './groupNodes'
 
 /**
  * What situates a node rather than configures it: which account it is, and how
@@ -29,6 +35,8 @@ export function nodeToSpec(
   node: ConstellationNodeInternal,
   refs: RefsIndex
 ): ApplyConstellationPayload['specification'][number] {
+  assertAccountOrCreation(node)
+
   const { id, _constellation, _declared, ...rest } = node as Record<string, any>
   // A node built by hand rather than through an accessor says nothing about
   // what it declares, so there is nothing to go on and everything travels.
@@ -47,12 +55,12 @@ export function nodeToSpec(
     if (node.type === 'ROLES' && key === 'roles' && value != null) {
       spec.roles = describeRoles(
         value as Record<string, RoleDef | null>,
-        node.chain,
+        node,
         refs
       )
       continue
     }
-    spec[key] = resolveRefs(value, refs)
+    spec[key] = resolveRefs(value, node, refs)
   }
 
   spec.ref = refs.byIdentity.get(node)
@@ -72,9 +80,11 @@ export function nodeToSpec(
  */
 function describeRoles(
   roles: Record<string, RoleDef | null>,
-  chain: ChainId,
+  node: ConstellationNodeInternal,
   refs: RefsIndex
 ): Record<string, unknown> {
+  const { chain } = node
+
   return Object.fromEntries(
     Object.entries(roles).map(([key, def]) => {
       if (def == null) {
@@ -85,13 +95,13 @@ function describeRoles(
         key,
         {
           key,
-          members: resolveRefs(def.members, refs),
+          members: resolveRefs(def.members, node, refs),
           ...(def.policy != null && { policy: def.policy }),
           ...(def.description != null && { description: def.description }),
           permissions: def.permissions.map((entry) => {
             assertRecipientChains(entry, chain)
 
-            return resolveRefs(describeEntry(entry, key, chain), refs)
+            return resolveRefs(describeEntry(entry, key, chain), node, refs)
           }),
         },
       ] as const
@@ -172,24 +182,29 @@ function settlePermission(permission: ConstellationPermission, role: string) {
   }
 }
 
-function resolveRefs(value: unknown, refs: RefsIndex): unknown {
+/**
+ * Replaces the nodes `from` refers to. A node pushed in the same
+ * constellation is part of it and is referenced by its ref. Any other is an
+ * account outside of it and stands for its address, so only a new node, which
+ * has none until it is deployed, has to be pushed.
+ */
+function resolveRefs(
+  value: unknown,
+  from: ConstellationNodeInternal,
+  refs: RefsIndex
+): unknown {
   if (isConstellationNode(value)) {
-    const ref = refs.byIdentity.get(value) ?? refs.byLabel.get(labelKey(value))
-    invariant(
-      ref != null,
-      `Node "${value.label}" is referenced but not included in the push() call. You might be missing an export statement.`
-    )
-    return `$${ref}`
+    return referenceTo(value, from, refs)
   }
 
   if (Array.isArray(value)) {
-    return value.map((v) => resolveRefs(v, refs))
+    return value.map((v) => resolveRefs(v, from, refs))
   }
 
   if (typeof value === 'object' && value !== null) {
     const resolved: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value)) {
-      resolved[k] = resolveRefs(v, refs)
+      resolved[k] = resolveRefs(v, from, refs)
     }
     return resolved
   }
@@ -200,6 +215,114 @@ function resolveRefs(value: unknown, refs: RefsIndex): unknown {
   }
 
   return value
+}
+
+function referenceTo(
+  node: ConstellationNodeInternal,
+  from: ConstellationNodeInternal,
+  refs: RefsIndex
+): string {
+  invariant(
+    node.chain === from.chain,
+    `Node "${node.label}" is on chain ${node.chain}, but "${from.label}" is on chain ${from.chain}. A node can only refer to accounts on its own chain.`
+  )
+
+  const ref =
+    constellationKey(node._constellation) ===
+    constellationKey(from._constellation)
+      ? (refs.byIdentity.get(node) ?? findPushedRef(node, refs))
+      : undefined
+
+  if (ref != null) {
+    return `$${ref}`
+  }
+
+  assertAccountOrCreation(node)
+  invariant(
+    hasAddress(node),
+    `Node "${node.label}" is new, so it has to be pushed together with the nodes that refer to it. You might be missing an export statement.`
+  )
+
+  return node.address.toLowerCase()
+}
+
+const KINDS = {
+  SAFE: {
+    name: 'Safe',
+    accessor: 'safe',
+    required: ['nonce', 'threshold', 'owners'],
+    example: ['nonce', 'threshold', 'owners'],
+  },
+  ROLES: {
+    name: 'Roles mod',
+    accessor: 'roles',
+    required: ['nonce'],
+    example: ['nonce', 'target'],
+  },
+  DELAY: {
+    name: 'Delay mod',
+    accessor: 'delay',
+    required: ['nonce', 'cooldown', 'expiration'],
+    example: ['nonce', 'target', 'cooldown', 'expiration'],
+  },
+} as const
+
+/**
+ * A node is an account the workspace has, or one to create. A bare access to a
+ * name the last pull didn't know declares nothing, so it is neither: most
+ * likely a typo, or an account created since. A node that declares something
+ * but has no address is created, and needs what it is created with.
+ */
+function assertAccountOrCreation(node: ConstellationNodeInternal) {
+  if (hasAddress(node)) {
+    return
+  }
+
+  const kind = KINDS[node.type]
+  const fields = node as Record<string, unknown>
+
+  invariant(
+    !Array.isArray(node._declared) || node._declared.length > 0,
+    `There is no ${kind.name} named "${node.label}" on chain ${node.chain} in this workspace. Check the name, or run \`zodiac pull\` if it was created since. To create a new ${kind.name}, call it with its configuration: \`${kind.accessor}['${node.label}']({ ${kind.example.join(', ')} })\`.`
+  )
+
+  const missing = kind.required.filter((field) => fields[field] == null)
+
+  invariant(
+    missing.length === 0,
+    `"${node.label}" is a new ${kind.name}, so it also needs ${listFields(missing)}. If you meant an existing account, check the name, or run \`zodiac pull\` if it was created since.`
+  )
+}
+
+function hasAddress(
+  node: ConstellationNodeInternal
+): node is ConstellationNodeInternal & { address: string } {
+  return 'address' in node && typeof node.address === 'string'
+}
+
+function listFields(fields: readonly string[]) {
+  const quoted = fields.map((field) => `\`${field}\``)
+
+  return quoted.length === 1
+    ? quoted[0]
+    : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`
+}
+
+/**
+ * Accessors hand out a fresh node on every access, so a reference finds the
+ * pushed node it stands for by what it names: an account by its address, since
+ * accounts may share a name, and a new node, which has no address yet, by its
+ * name.
+ */
+function findPushedRef(
+  node: ConstellationNodeInternal,
+  refs: RefsIndex
+): string | undefined {
+  const key = addressKey(node)
+
+  return key == null
+    ? refs.byLabel.get(labelKey(node))
+    : refs.byAddress.get(key)
 }
 
 function stringifyBigints(value: unknown): unknown {
