@@ -489,6 +489,26 @@ describe('push', () => {
       expect(lastPayload().specification[1]).toMatchObject({ target: '$dao' })
     })
 
+    it('is not mistaken for a pushed account of the same name', async () => {
+      const eth = setup()
+      const twin = eth.safe['Twin']({
+        address: '0xeeee00000000000000000000000000000000eeee',
+      })
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['Twin']({
+          nonce: 0n,
+          threshold: 1,
+          owners: ['0xaaaa00000000000000000000000000000000aaaa'],
+        }),
+      })
+
+      const { api } = mockApi()
+      expect(push({ twin, roles }, { api })).rejects.toThrow(
+        'Node "Twin" is new, so it has to be pushed together with the nodes that refer to it.'
+      )
+    })
+
     it('has to be pushed when it is new', async () => {
       const eth = setup()
       const safe = eth.safe['New Safe']({

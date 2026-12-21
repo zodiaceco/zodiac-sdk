@@ -75,10 +75,13 @@ function deriveRefs(
     taken.set(scoped, node)
 
     byIdentity.set(node, ref)
-    byLabel.set(labelKey(node), ref)
 
+    // An account is told apart by its address, since accounts may share a
+    // name; only a new node, which has none yet, goes by its name.
     const key = addressKey(node)
-    if (key != null) {
+    if (key == null) {
+      byLabel.set(labelKey(node), ref)
+    } else {
       byAddress.set(key, ref)
     }
   }
