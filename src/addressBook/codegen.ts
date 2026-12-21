@@ -12,6 +12,8 @@ import type { AddressBookEntry } from './changes'
  *   declaration that only repeats it stays quiet.
  * - `hints` says, per address, how the book names it. An editor prints it in
  *   the hint on a declaration that names the address otherwise.
+ * - `docs` explains the same on hover over `address`. JSDoc cannot be computed
+ *   by a type, so every explanation is written out here.
  */
 export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
   const names = {
@@ -45,6 +47,7 @@ export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
       `    names: ${namesType(entries, names)}`,
       `    shown: ${shownType(entries)}`,
       `    hints: ${hintsType(entries)}`,
+      `    docs: ${docsType(entries)}`,
       '  }',
       '}',
     ].join('\n'),
@@ -161,6 +164,18 @@ const hintsType = (entries: readonly AddressBookEntry[]) =>
       ([address, named]) => [address, JSON.stringify(describeNames(named))]
     )
   )
+
+const docsType = (entries: readonly AddressBookEntry[]) =>
+  object(
+    [...Map.groupBy(entries, ({ address }) => address)].map(
+      ([address, named]) => [
+        address,
+        `{\n      /** @deprecated In the address book as ${comment(describeNames(named))}. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name. */\n      readonly address: ${JSON.stringify(address)}\n    }`,
+      ]
+    )
+  )
+
+const comment = (text: string) => text.replaceAll('*/', '*\\/')
 
 const describeNames = (named: readonly AddressBookEntry[]) =>
   named

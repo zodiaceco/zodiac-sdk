@@ -21,7 +21,7 @@ describe('address book hints', () => {
     await import(join(dir, 'render.ts'))
 
     expect(hints()).toContain(
-      `The signature '(props: InAddressBookAs<"“Partner treasury” on chain 1", "0xaaaa00000000000000000000000000000000aaaa", readonly [1]>): AddressRef' of 'eth.address.Partner vault' is deprecated.`
+      `The signature '(props: InAddressBookAs<"“Partner treasury” on chain 1", "0xaaaa00000000000000000000000000000000aaaa", readonly [1]> & { readonly address: "0xaaaa00000000000000000000000000000000aaaa"; }): AddressRef' of 'eth.address.Partner vault' is deprecated.`
     )
   })
 
@@ -45,6 +45,22 @@ describe('address book hints', () => {
     expect(ts.displayPartsToString(info?.displayParts)).toBe(
       'const binance: InAddressBook<"Binance deposit", "0xcccc00000000000000000000000000000000cccc", 1>'
     )
+  })
+
+  it('explains the hint on hover over the address', async () => {
+    await import(join(dir, 'render.ts'))
+
+    const source = readFileSync(example, 'utf8')
+    const info = service().getQuickInfoAtPosition(
+      example,
+      source.indexOf('address:', source.indexOf("'Partner vault'")) + 1
+    )
+
+    expect(
+      info?.tags?.map(({ text }) => ts.displayPartsToString(text))
+    ).toEqual([
+      "In the address book as “Partner treasury” on chain 1. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name.",
+    ])
   })
 
   it('stays fast for a large address book', () => {
