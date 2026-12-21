@@ -28,12 +28,17 @@ export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
     ),
   }
 
+  const hidden = Object.fromEntries(
+    chainsOf(entries).map((chain) => [chain, hiddenOn(entries, chain)])
+  )
+
   return {
-    value: `{ entries: ${JSON.stringify(entries)}, names: ${JSON.stringify(names)} }`,
+    value: `{ entries: ${JSON.stringify(entries)}, names: ${JSON.stringify(names)}, hidden: ${JSON.stringify(hidden)} }`,
     types: [
       'export declare const addressBook: {',
       '  readonly entries: readonly { readonly address: `0x${string}`; readonly name: string; readonly chains: "all" | readonly number[] }[]',
       '  readonly names: ZodiacAddressBook["names"]',
+      '  readonly hidden: { readonly [chain: number]: readonly string[] }',
       '}',
       'declare global {',
       '  interface ZodiacAddressBook {',
@@ -65,26 +70,28 @@ const chainsOf = (entries: readonly AddressBookEntry[]) =>
     ),
   ].toSorted((a, b) => a - b)
 
+/** The names for every chain that `chain` shows its own name for instead. */
+const hiddenOn = (entries: readonly AddressBookEntry[], chain: ChainId) =>
+  entries
+    .filter(
+      ({ chains, address }) =>
+        chains === 'all' &&
+        entries.some(
+          (other) =>
+            other.address === address &&
+            other.chains !== 'all' &&
+            other.chains.includes(chain)
+        )
+    )
+    .map(({ name }) => name)
+
 const namesType = (
   entries: readonly AddressBookEntry[],
   names: Record<string, Record<string, string>>
 ) => {
   const chains = chainsOf(entries)
   const hidden = (chain: ChainId) =>
-    union(
-      entries
-        .filter(
-          ({ chains, address }) =>
-            chains === 'all' &&
-            entries.some(
-              (other) =>
-                other.address === address &&
-                other.chains !== 'all' &&
-                other.chains.includes(chain)
-            )
-        )
-        .map(({ name }) => JSON.stringify(name))
-    )
+    union(hiddenOn(entries, chain).map((name) => JSON.stringify(name)))
 
   return object([
     [

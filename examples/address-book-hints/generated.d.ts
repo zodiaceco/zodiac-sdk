@@ -1,6 +1,7 @@
 export declare const addressBook: {
   readonly entries: readonly { readonly address: `0x${string}`; readonly name: string; readonly chains: "all" | readonly number[] }[]
   readonly names: ZodiacAddressBook["names"]
+  readonly hidden: { readonly [chain: number]: readonly string[] }
 }
 declare global {
   interface ZodiacAddressBook {
