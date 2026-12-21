@@ -129,7 +129,7 @@ export type SafeNode = NodeBase &
     threshold?: number
     /** Safe owner addresses or node references. Absent on a safe bound by
      * address that leaves them as they are on chain. */
-    owners?: readonly (string | NodeRef)[]
+    owners?: readonly AddressOrRef[]
     /** Module addresses or node references enabled on the safe. */
     modules?: readonly (string | NodeRef)[]
     /** Whether this safe shall appear as a vault in the workspace. @default false */

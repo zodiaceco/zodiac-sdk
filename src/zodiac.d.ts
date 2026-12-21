@@ -12,3 +12,7 @@ interface AllowKit {}
 // `pull-org` has been run; `constellation()` falls back to the wide
 // `CodegenData` shape in that case.
 interface ZodiacGeneratedCodegen {}
+
+// Augmented by `<cwd>/.zodiac/index.d.ts` (from `pull-org`) with the
+// organization's address book. Remains `{}` until then.
+interface ZodiacAddressBook {}
