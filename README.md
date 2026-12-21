@@ -1,6 +1,24 @@
 # Zodiac SDK
 
-Programmatically manage [Zodiac](https://www.zodiac.eco) account constellations.
+Describe your organization's onchain accounts and permissions in TypeScript, and let [Zodiac](https://www.zodiac.eco) deploy them.
+
+You declare which Safes you want, who owns them, and who else may do what with them. The SDK sends that description to the Zodiac app, which compares it with what is onchain and prepares the transactions. You review and sign them there. Nothing changes onchain before that.
+
+## The terms used here
+
+| Term              | What it is                                                                                                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Safe**          | A [smart account](https://safe.global) that holds your assets. Its owners sign its transactions, and the _threshold_ says how many of them have to.                                           |
+| **Roles mod**     | Short for [Roles Modifier](https://docs.zodiac.eco/developers/roles): a contract attached to a Safe that lets chosen people or bots act for it without the owners' signatures, within limits. |
+| **Role**          | A set of permissions on a Roles mod, and the _members_ who may use them. The app shows a role as a _policy_ if you [mark it as one](#showing-accounts-and-roles-in-the-zodiac-app).           |
+| **Allowance**     | A budget that permissions draw on, such as 10,000 USDC a day.                                                                                                                                 |
+| **Delay mod**     | Short for [Delay Modifier](https://docs.zodiac.eco/developers/delay): a contract that holds transactions back for a while before they can be executed.                                        |
+| **Constellation** | The accounts you describe together, and how they are connected. It belongs to one workspace and one chain.                                                                                    |
+| **Node**          | One account in a constellation: a Safe, a Roles mod or a Delay mod.                                                                                                                           |
+| **Workspace**     | A group of accounts within your org in the Zodiac app. A Safe listed there is a _vault_.                                                                                                      |
+| **Personal Safe** | The Safe that each member of an org [gets from Zodiac](https://docs.zodiac.eco/guides/personal-safe). Permissions go to it rather than to the member's wallet.                                |
+
+The [Zodiac docs](https://docs.zodiac.eco/developers/concepts) explain how these contracts work together.
 
 ## Start a new project
 
@@ -8,7 +26,7 @@ Programmatically manage [Zodiac](https://www.zodiac.eco) account constellations.
 npm create @zodiaceco@latest my-org
 ```
 
-This sets up a constellation project in `my-org` from the [template](./create/templates/constellation): an example on Ethereum to start from, its dependencies installed, and, if you like, connected to your Zodiac org. `pnpm dlx @zodiaceco/create`, `bunx @zodiaceco/create` and `zodiac create` work the same. See [`@zodiaceco/create`](./create) for its options.
+This is the quickest way to start. It sets up a project in `my-org` from the [template](./create/templates/constellation), with an example on Ethereum to edit, installs its dependencies and, if you like, connects it to your Zodiac org. `pnpm dlx @zodiaceco/create`, `bunx @zodiaceco/create` and `zodiac create` work the same. See [`@zodiaceco/create`](./create) for its options.
 
 To add the SDK to a project you already have, read on.
 
@@ -20,32 +38,32 @@ To add the SDK to a project you already have, read on.
 npm install @zodiaceco/sdk
 ```
 
-### 2. Authorize project
+This also installs the `zodiac` command. Run it with `npx zodiac`, or as `zodiac` in the scripts of your `package.json`.
+
+### 2. Connect the project to Zodiac
 
 ```bash
-zodiac init
+npx zodiac init
 ```
 
-Opens a browser tab so you can sign in, pick the org you want to use, and approve a new API key. The key (and matching `ZODIAC_API_URL`) are written to a `.env` file in your project root — labeled after the directory so you can find and revoke it later from [app.zodiac.eco/profile/api-keys](https://app.zodiac.eco/profile/api-keys).
+This opens your browser, where you sign in, pick your org and approve a new API key. If you don't have a Zodiac account yet, you can sign up on the way. The key is written to `.env` in your project root. **Add `.env` to your `.gitignore`**: anyone who has the key can use it.
 
-`zodiac init` first asks which kind of key to mint:
+`zodiac init` first asks which kind of key to create:
 
-- **Personal** (the default): acts as you and stops working when you leave the org.
-- **Organization** (org admins only): attributes no user, stays valid after its
-  creator leaves, and is revoked from
+- **Personal** (the default): acts as you and stops working when you leave the
+  org. Revoke it under
+  [app.zodiac.eco/profile/api-keys](https://app.zodiac.eco/profile/api-keys).
+- **Organization** (org admins only): belongs to the org rather than to a
+  person, so it keeps working after its creator leaves. Revoke it under
   [app.zodiac.eco/admin/api-keys](https://app.zodiac.eco/admin/api-keys).
 
-Without a terminal to answer in, such as in CI, it mints a personal key.
+Without a terminal to answer in, such as in CI, it creates a personal key.
 
-**IMPORTANT:** Make sure to add `.env` to your `.gitignore`.
+### 3. List the contracts you use
 
-### 3. Adjust the config file
-
-`zodiac init` writes a starter `zodiac.config.ts` to your project root if you
-don't already have one, naming the org your key belongs to. If you already
-have a config, it prints the `organizationId` line to add instead. The org id
-is not a secret: commit the config. Fill in the contracts you want typed
-access to.
+`zodiac init` also writes a `zodiac.config.ts`, or prints the `organizationId`
+line to add if you already have one. Under `contracts`, list the contracts your
+roles should be allowed to call, by chain and under a name of your choice:
 
 ```ts
 import { defineConfig } from '@zodiaceco/sdk/cli/config'
@@ -54,88 +72,137 @@ export default defineConfig({
   organizationId: '3f1c2b7e-…',
   contracts: {
     eth: {
-      dai: '0x6B175474E89094C44Da98b954EedeAC495271d0F',
+      weth: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
     },
   },
 })
 ```
 
-### 4. Pull your org data
+Commit this file. The organization ID is not a secret.
+
+### 4. Pull
 
 ```bash
-# Pull everything (org data + contract ABIs)
-zodiac pull
+npx zodiac pull
 ```
 
-This generates typed data in `.zodiac/` at your project root with your org's users and accounts (workspace vaults plus accounts that have been applied via a constellation). Add `.zodiac/` to your `.gitignore`.
+This fetches your org's users and accounts and the ABIs of your contracts, and generates types from them in `.zodiac/`. Your editor can then complete the names of your accounts, users and contract functions. Add `.zodiac/` to your `.gitignore` too.
 
-## Lifecycle
+### 5. Describe your accounts
 
-State lives in three places — your code, the Zodiac database, and chain — and each command moves it in one direction:
+Create `constellation/index.ts`. This one declares a new Safe, and a role that
+may wrap and unwrap ETH for it:
+
+```ts
+import { allow, constellation } from '@zodiaceco/sdk'
+import { custom } from '@zodiaceco/sdk/actions'
+
+const eth = constellation({
+  workspace: 'Default workspace', // the name of your workspace in Zodiac
+  label: 'Treasury setup',
+  chain: 1, // Ethereum
+})
+
+export const treasury = eth.safe['Treasury']({
+  nonce: 0n,
+  threshold: 1,
+  owners: ['0x…'], // who signs for the Safe
+  modules: [eth.roles['Treasury Roles']], // lets the Roles mod act for the Safe
+})
+
+export const treasuryRoles = eth.roles['Treasury Roles']({
+  nonce: 0n,
+  target: treasury,
+  roles: {
+    treasury_ops: {
+      members: ['0x…'], // who may use the role
+      permissions: [
+        custom({
+          label: 'Wrap and unwrap ETH',
+          permissions: [
+            allow.eth.weth.deposit({ send: true }), // may send ETH along
+            allow.eth.weth.withdraw(),
+          ],
+        }),
+      ],
+    },
+  },
+})
+```
+
+### 6. Push, review and deploy
+
+```bash
+npx zodiac push
+```
+
+This sends everything the file exports to Zodiac and opens a page where you see what would change onchain. Deploy it from there by signing the transactions. To only check your code, run `npx zodiac push --dry-run`.
+
+From then on, edit the code and push again.
+
+## How changes reach the chain
+
+Your setup exists in three places: your code, Zodiac, and the chain. Each step moves it in one direction:
 
 ```
 your code  ──push──▶  Zodiac (revisions)  ──deploy (in the app)──▶  chain
 your code  ◀──pull──  Zodiac  ◀──────────────indexing────────────  chain
 ```
 
-**`pull` reads, never writes.** It fetches your org's users and every account that exists on chain, and generates `.zodiac/`. A referenced node comes filled with its live on-chain state (owners, threshold, roles) so it reads well in the editor — that state is for reading, not something your code has declared.
+**`pull` only reads.** It fetches your org's users and the accounts that exist onchain into `.zodiac/`. Accounts come with their current owners, threshold and roles, so that you can look them up in your editor. They don't become part of what your code declares.
 
-**`push` writes to the database, never to chain.** It stores your nodes as the constellation's next _revision_ and answers with a link to review it in the app. Re-pushing before a deployment replaces the pending revision rather than stacking new ones. Only what your code explicitly declares is stored: a bare reference like `eth.safe['Treasury']` travels as identity only, so an owner added through the app since your last pull is not silently reverted — while `eth.safe['Treasury']({ threshold: 3 })` declares exactly that field. Within a roles mod, unmentioned roles and allowances stay untouched; passing `null` for a key clears it.
+**`push` stores a proposal in Zodiac and changes nothing onchain.** Each push that changes something is the constellation's next _revision_, and you get a link to review it. Pushing again before you deploy replaces the waiting revision.
 
-**Deploying happens in the app.** The review page diffs the revision against on-chain state and derives addresses for new nodes from the personal Safe of whoever triggers the deployment — so until a deployment settles them, two people looking at the same constellation see different addresses for new nodes. Deploying registers the accounts in Zodiac and executes the transactions. A constellation moves Draft → Pending → Deployed, and the next push starts a new revision back at Draft.
+A push only covers what your code declares. `eth.safe['Treasury']` on its own just refers to the Safe, while `eth.safe['Treasury']({ threshold: 3 })` sets its threshold and leaves everything else alone. If someone adds an owner in the app, your next push doesn't undo that unless your code lists the owners. The same goes for a Roles mod: roles and allowances you don't mention stay as they are. To remove one, set its key to `null`.
 
-**Then pull again.** Once the new accounts have been seen on chain, the next `pull` includes them, keyed by label per chain — from that point on, reference them (`eth.safe['New Safe']`) instead of re-declaring them with a `nonce`. A project's `push` script runs `zodiac pull` first (`zodiac pull && zodiac push`), so this mostly takes care of itself. The case to avoid is pushing from a stale checkout where an already-deployed node is still declared by `nonce`: the original deployer would re-derive the same address, but anyone else deploying that revision would create a duplicate account. Code that keeps declaring a deployed node, such as one pushed to several orgs, pins it by `address` instead (see [Binding by address](#binding-by-address)).
+**You deploy in the app.** The review page shows the difference between the revision and the chain, and the transactions to sign. The address of a new account depends on the personal Safe of whoever deploys it, so until then your colleagues may see a different address than you do. A constellation goes from Draft to Pending to Deployed, and back to Draft with the next push.
+
+**Then pull again.** Once the new accounts are onchain, `pull` includes them, and you can refer to them by name (`eth.safe['New Safe']`) instead of declaring them with a `nonce`. Pull before every push, for example with a script that runs `zodiac pull && zodiac push`, as in projects made from the template. Otherwise your code may still declare an account as new that is already deployed, and a colleague who deploys that revision creates a second one. If your code has to keep the full declaration, for example because you push it to several orgs, add the account's `address` (see [Binding by address](#binding-by-address)).
 
 ## Constellation API
 
-The `constellation()` function is the main SDK entry point. It returns an API for declaring account constellations — the set of Safes, Roles mods, Delay mods, and users that make up your on-chain setup.
+`constellation()` is where every description starts. It returns an object, called `eth` in the examples below, with which you declare Safes, Roles mods and Delay mods and refer to the users of your org:
 
 ```ts
 import { constellation } from '@zodiaceco/sdk'
-```
 
-### Scoping to a workspace and chain
-
-Each constellation is scoped to a single workspace and chain. The `workspace` option must be a valid workspace name from your org.
-
-```ts
 const eth = constellation({
-  workspace: 'GG',
-  label: 'Production',
-  chain: 1,
+  workspace: 'GG', // the name of a workspace in your org
+  label: 'Production', // the name of this constellation
+  chain: 1, // the chain ID, here Ethereum
 })
 ```
 
-An entrypoint can export nodes of several constellations, for other chains or workspaces. Each is pushed as a constellation of its own, and `zodiac push` opens one review page per constellation. A node can only reference nodes of its own constellation: to name an account another constellation declares, use its address.
+To cover several chains or workspaces, call `constellation()` once for each. One file can export nodes of all of them, and `zodiac push` opens a review page for each constellation. A node can only refer to nodes of its own constellation. To name an account that another constellation declares, use its address.
 
 ### Referencing existing accounts
 
-Bracket access gives you existing Safes, Roles mods and Delay mods from the selected workspace and chain — both **vault accounts** (manually-promoted entries surfaced in the workspace UI) and any **constellation accounts** previously created by a `push()`. The codegen records them under the same `accounts` map, marked with a `vault` flag for the subset that are also workspace vaults. Names auto-complete from the codegen output.
-
-A label only ever names an account on the constellation's own chain. The same name on another chain is a different account whose address means nothing here, so it reads as a new node rather than as a reference — two workspaces can both have a `Treasury` on mainnet and on Gnosis without either having to be addressed by address.
+Write the name of an account in brackets to refer to it. This works for the vaults of the workspace and for accounts deployed from an earlier push, and your editor completes the names:
 
 ```ts
-// Reference an existing Safe — no invocation needed
+// An existing Safe, Roles mod and Delay mod
 const ggDao = eth.safe['GG DAO']
-
-// Reference an existing Roles mod
 const ggDaoRoles = eth.roles['GG DAO Roles']
-
-// Reference an existing Delay mod
 const ggDaoDelay = eth.delay['GG DAO Timelock']
 
-// Optionally invoke with overrides
+// The same Safe with a change: call it with the fields to set
 const ggDaoOverridden = eth.safe['GG DAO']({ threshold: 5 })
 ```
 
-> A project's `push` script runs `zodiac pull` first, so re-pushing always sees the freshest existing-account values from your org.
+A name only counts on the constellation's own chain. If there is a `Treasury` on Ethereum but none on Gnosis, then `Treasury` is a new account in a constellation on Gnosis.
 
 ### Creating new accounts
 
-Use bracket access with a new label to create new nodes. Every mandatory field (`nonce`, `threshold`, `owners` for Safes; `nonce` for Roles mods; `nonce`, `cooldown`, `expiration` for Delay mods) must be supplied explicitly. The only thing the SDK fills in is the `owner` and `avatar` of a new Roles or Delay mod, which default to its `target`. The type system surfaces a missing field as a compile-time error so you can't ship an incomplete spec.
+Use a name that doesn't exist yet to declare a new account. Your editor reports required fields that are missing:
+
+- **Safe**: `nonce`, `threshold` and `owners`
+- **Roles mod**: `nonce` and `target`
+- **Delay mod**: `nonce`, `target`, `cooldown` and `expiration`
+
+The `nonce` is a number you choose. It goes into the account's address, so give each new account of the same kind and setup its own. The `target` is the Safe that the mod acts for. For the mod to act, the Safe has to list it in its `modules`. A mod's `owner`, who may change its settings, and its `avatar`, the Safe whose assets it moves, default to the `target`.
 
 ```ts
-// New Safe — nonce, threshold, owners are required
+// New Safe
 const newSafe = eth.safe['New Safe']({
   nonce: 0n,
   threshold: 2,
@@ -163,9 +230,17 @@ const newDelay = eth.delay['New Timelock']({
 
 ### Binding by address
 
-The same rule holds for every node type: without an `address` a node is new and needs its full spec; with one, every field is optional and only what you pass is declared, the rest stays as it is on chain.
+Add an `address` to say exactly which account you mean. The account then counts as existing: every other field is optional, and what you leave out stays as it is onchain. There are two uses for this.
 
-A new node's address is derived at deploy from the setup Safe of whoever deploys it, so it only holds for that person, in that org. Once a node is deployed, pin it by `address` in the declaration to make it name that account for everyone — for code pushed to a second org, or deployed by someone else:
+**Accounts that are onchain but not in your workspace** need nothing but the address:
+
+```ts
+const existing = eth.safe['Existing Safe']({
+  address: '0x88A51CcB262d04B334065Ad425928dF79c4CB7d7',
+})
+```
+
+**Accounts you deployed from this code** can keep their full declaration. Without the address, the declaration would give a different account to everyone else who deploys it, and in every other org:
 
 ```ts
 const newSafe = eth.safe['New Safe']({
@@ -176,54 +251,38 @@ const newSafe = eth.safe['New Safe']({
 })
 ```
 
-The other fields can stay, so the same code keeps describing the Safe it deployed. To name an account that is on chain but not in your workspace, the address alone is enough:
-
-```ts
-const existing = eth.safe['Existing Safe']({
-  address: '0x88A51CcB262d04B334065Ad425928dF79c4CB7d7',
-})
-```
-
 ### Delay mods
 
-A Delay mod holds every transaction sent through it for `cooldown` seconds before it can be executed, and drops it again after `expiration` seconds have passed (`0n` means it never expires). Both are declared in seconds.
+A Delay mod holds back every transaction sent through it until `cooldown` seconds have passed, which leaves time to notice and stop it. After that, the transaction can be executed for `expiration` seconds, or at any time if that is `0n`.
 
-The accounts allowed to queue a transaction through the delay are its `modules` — a complete array replaces the enabled set:
+`modules` lists the accounts that may send transactions through the Delay mod. The list is complete: accounts you leave out lose that right. In this example, what the role does only reaches the Safe two days later:
 
 ```ts
 const timelock = eth.delay['Treasury Timelock']({
   nonce: 0n,
   target: ggDao,
-  cooldown: 172800n,
-  expiration: 0n,
+  cooldown: 172800n, // two days
+  expiration: 0n, // never expires
   modules: [ggDaoRoles],
 })
 
-// The safe executes what has been through the delay
-const treasury = eth.safe['Treasury']({ modules: [timelock] })
+// Let only the Delay mod act for the Safe: this list is complete too
+const treasury = eth.safe['GG DAO']({ modules: [timelock] })
+
+// Send what the roles do through the Delay mod instead of directly to the Safe
+const delayedRoles = eth.roles['GG DAO Roles']({ target: timelock })
 ```
-
-To reconfigure a Delay mod that is already on chain but not in your workspace, bind it by `address` instead of declaring a `nonce` (see [Binding by address](#binding-by-address)):
-
-```ts
-const existing = eth.delay['Existing timelock']({
-  address: '0x88A51CcB262d04B334065Ad425928dF79c4CB7d7',
-  cooldown: 3600n,
-})
-```
-
-When a bracket label matches an existing account from your codegen, all overrides become optional — you pass only the fields you want to change against the live configuration.
 
 ### Circular references between new nodes
 
-New nodes can reference each other before either has been invoked — use the uninvoked factory as a forward reference:
+Two new accounts often need each other: the Safe lists the Roles mod in its `modules`, and the Roles mod has the Safe as its `target`. Refer to the one that is declared later by its name:
 
 ```ts
 const safe = eth.safe['New Safe']({
   nonce: 0n,
   threshold: 1,
   owners: [eth.user['Alice Sample']],
-  // Forward reference to a Roles mod that doesn't exist yet
+  // Declared below
   modules: [eth.roles['New Roles']],
 })
 
@@ -233,48 +292,57 @@ const roles = eth.roles['New Roles']({
 })
 ```
 
-References are resolved by label at `push()` time, so both sides of the cycle must be included in the call.
+Both have to be part of the push, so export both.
 
 ### Referencing users
 
-`eth.user[handle]` resolves a user to their personal Safe address on the current chain:
+`eth.user` stands for the members of your org, by name. It gives you the address of their personal Safe on the constellation's chain, which you can use as an owner or a role member:
 
 ```ts
 const aliceAddress = eth.user['Alice Sample']
 ```
 
-### The `allow` kit
+### Allowing contract calls
 
-`allow` holds a permission builder for every contract in `zodiac.config.ts`,
-by chain prefix and the name you gave it, typed after each contract's ABI:
+`allow` builds permissions for the contracts in your `zodiac.config.ts`. It has
+an entry for each of them, by chain and name, with the functions that the
+contract has. `c` holds the conditions you can put on their parameters:
 
 ```ts
 import { allow, c } from '@zodiaceco/sdk'
 
+// May call deposit(), and send ETH along
 allow.eth.weth.deposit({ send: true })
+
+// May call withdraw(), for at most 1 WETH at a time
 allow.eth.weth.withdraw(c.lte(10n ** 18n))
 ```
 
-`zodiac pull-contracts` fetches the ABIs and records what the kit is built
-from in `.zodiac/`, so re-run it after changing the contracts. The kit is
-built on first use for the project the working directory is in.
+After changing the contracts in the config, run `zodiac pull-contracts` to
+update it.
 
 ### Describing what a role may do
 
-A Roles mod carries roles, and every role lists `permissions` — entries that
-describe what the role is allowed to do. Entries carry parameters and a label,
-never compiled permissions: they are compiled when the constellation is
-deployed, so a stored revision always goes through the current compilers
-instead of replaying a copy made when it was pushed.
+A role has `members` and `permissions`. For common actions there are helpers,
+so that you don't have to list the contract calls yourself:
 
 ```ts
-import { allow } from '@zodiaceco/sdk'
+import { allow, constellation } from '@zodiaceco/sdk'
 import { swap, transfer, custom, defikit } from '@zodiaceco/sdk/actions'
+
+// Tokens are named by address
+const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+const DAI = '0x6B175474E89094C44Da98b954EedeAC495271d0F'
+const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'
+const GNOSIS_USDC = '0x2a22f9c3b484c3629090FeED35F17Ff8F88f76F0'
+
+// For a recipient on another chain
+const gno = constellation({ workspace: 'GG', label: 'Gnosis', chain: 100 })
 
 const treasuryRoles = eth.roles['GG Treasury Roles']({
   nonce: 0n,
   target: ggTreasury,
-  allowances: { usdc_payouts },
+  allowances: { usdc_payouts }, // declared below
   roles: {
     treasury_ops: {
       members: [eth.user['Alice Sample']],
@@ -285,7 +353,7 @@ const treasuryRoles = eth.roles['GG Treasury Roles']({
           label: 'Grant payouts',
           tokens: [USDC],
           to: [eth.safe['Grants Safe']],
-          bridge: [{ to: [gno.safe['Ops Safe']], receive: [GNO_USDC] }],
+          bridge: [{ to: [gno.safe['Ops Safe']], receive: [GNOSIS_USDC] }],
           allowance: usdc_payouts,
         }),
 
@@ -308,45 +376,52 @@ const treasuryRoles = eth.roles['GG Treasury Roles']({
 })
 ```
 
+Zodiac works out the contract calls behind the helpers when you deploy, not when
+you push.
+
 Each helper covers a different kind of action:
 
-- `swap()` allows signing CoW orders between the tokens it names, optionally
-  capped by allowances declared on the same Roles mod: `sellAllowance` caps
-  what may be sold across every token in `sell`, `buyAllowance` what may be
-  bought across every token in `buy`. Either one can be set on its own. Name
-  the native token by the zero address: selling it wraps it first, since CoW
-  only sells ERC20s.
-- `transfer()` allows sending tokens to the addresses it names, optionally
-  capped by an allowance declared on the same Roles mod. Pass the zero address
-  to allow sending the native token, on the role's own chain only: it cannot
-  be bridged, so bridge the wrapped token instead. `bridge` names destinations
-  on other chains, sent over Across: each target pins both the recipients and the tokens
-  they may receive there. A target takes its chain from its recipient nodes, or
-  name one with `chain` when the recipients are plain addresses. Tokens without
-  an Across route to a target are skipped, the same way the app skips them —
-  routes change between writing a spec and deploying it — but a target nothing
-  can reach at all is refused at deploy rather than deployed half-working. A
-  transfer bridges to each chain once: every recipient of a target may receive
-  every token it names, so recipients that receive other tokens on the same
-  chain get a transfer of their own. `transfer()` throws on a second target for
-  a chain, and on `to` recipients that live on different chains; `push()`
-  throws on `to` recipients off the role's chain, and on a bridge to it.
-- `defikit` mirrors the DeFi Kit allow kit — same protocols, verbs and
-  parameters, plus a `label`. A DeFi Kit entry is nothing but its annotation;
-  the permissions behind it are fetched from the annotation's uri at deploy, so
-  `push()` fetches nothing. Protocols and parameters are typed against the
-  Ethereum kit, the widest of the chains DeFi Kit serves, as of the DeFi Kit
-  release the SDK was built with — the SDK carries those types itself and does
-  not install DeFi Kit.
-- `custom()` labels a bag of plain `allow`-kit permissions — everything the
-  other helpers don't cover. It takes permissions, not other actions.
+- `swap()` allows trading the tokens in `sell` for those in `buy` on
+  [CoW Swap](https://cow.fi). To limit the amounts, pass an allowance as
+  `sellAllowance`, which caps what may be sold across all tokens in `sell`, as
+  `buyAllowance`, which does the same for `buy`, or both. For the chain's native
+  token, such as ETH, use the zero address. It is wrapped before it is sold,
+  since CoW Swap only sells ERC-20 tokens.
+- `transfer()` allows sending tokens to the addresses in `to`. An `allowance`
+  limits the amounts, and the zero address again stands for the native token.
+  All recipients in `to` have to be on the role's own chain.
 
-Every helper takes a `label`. The label names the action in Zodiac and never
-reaches the chain. A bare permission with no enclosing helper stays valid, but
-it has nowhere to appear in the app beyond the targets it allows.
+  `bridge` allows sending to recipients on other chains, through
+  [Across](https://across.to). Each entry lists the recipients on one chain and
+  the tokens they may receive there:
+  - Pass `chain` if the recipients are plain addresses. Otherwise, it is taken
+    from the accounts.
+  - Use one entry per chain. Every recipient in it may receive every token in
+    it. If some should receive other tokens, add a second `transfer()`.
+  - The native token can't be bridged. Bridge the wrapped token instead.
+  - Tokens that Across can't bridge to that chain are skipped. If none can be
+    bridged, the deployment is refused.
 
-An allowance is declared as a plain object and handed to the Roles mod's
-`allowances`:
+- `defikit` allows common interactions with popular DeFi protocols, such as
+  depositing into Aave, without working out the contracts and calls yourself.
+  The actions come from [DeFi Kit](https://kit.kpk.io), a catalog of DeFi
+  protocols and actions maintained by kpk. Pick one as
+  `defikit.<protocol>.<action>()`; your editor completes the protocols, actions
+  and parameters. They are typed after the catalog for Ethereum, and other
+  chains offer fewer of them. Zodiac fetches the permissions behind an action
+  from DeFi Kit when you deploy, so there is nothing else to install.
+- `custom()` is for everything else. It takes permissions built with `allow` and
+  puts them under one label.
+
+The `label` is the name shown in Zodiac and isn't stored onchain. You can also
+put `allow` permissions into the list without a helper, but then the app can't
+show them under a name.
+
+### Allowances
+
+An allowance is a budget that refills over time. Declare it as an object, add it
+to the `allowances` of the Roles mod, and pass it to the actions that should draw
+on it:
 
 ```ts
 const usdc_payouts = {
@@ -360,38 +435,29 @@ const usdc_payouts = {
 }
 ```
 
-The amounts are raw integers in the token's smallest unit, and the Roles mod
-meters them as such. `decimals` is optional and never reaches the chain: it
-tells Zodiac which unit to show the amounts in. Without it, Zodiac uses the
-decimals of the token an action caps. Every Roles mod carrying a policy may
-give an allowance its own amounts, but has to declare the same `decimals` for
-it, or none.
+Amounts are whole numbers in the token's smallest unit, so 10,000 USDC is
+`10_000n * 10n ** 6n`. `decimals` is optional and only tells Zodiac how to show
+them. Without it, Zodiac uses the decimals of the token that the action limits. If
+several Roles mods have the same policy, they may give an allowance different
+amounts, but the `decimals` have to be the same in all of them.
 
-Because the chain compares raw amounts, an allowance only works as one budget
-over tokens with the same decimals. Shared between USDC (6) and DAI (18), a
-budget of 10,000 DAI would let 10,000,000,000,000,000 USDC through. Give tokens
-of different decimals an allowance each.
+Only share an allowance between tokens with the same decimals, because the chain
+compares the plain numbers. With one budget for USDC (6 decimals) and DAI (18
+decimals), 10,000 DAI would be the same number as 10,000,000,000,000,000 USDC.
 
-Allowance keys are plain labels — `key: 'usdc_payouts'` on the declaration, and
-`allowance: usdc_payouts` on the transfer, which reads the key off it. They are
-encoded to bytes32 when the constellation is deployed, so nothing calls
-`encodeKey` by hand. The same holds where an `allow`-kit permission draws on an
-allowance: `c.withinAllowance('usdc_payouts')` on a parameter, or
-`{ send: true, etherWithinAllowance: 'eth_budget' }` and
-`{ callWithinAllowance: 'daily_calls' }` in its options. Allowance and role
-keys consist of 1 to 31 letters, digits, underscores or hyphens.
+Permissions built with `allow` can draw on an allowance too, by its key:
 
-Tokens are named by address, not by symbol. A `transfer()` recipient may also
-be a node, which stands for the address it lives at. A node created in the
-same deployment has no address yet, so it is sent as a reference and its
-address substituted at deploy, the way a Roles mod names its `target` — it has
-to be part of the `push()`. A `bridge` recipient lives on another chain, where
-this constellation cannot reference it, so it has to exist already.
+- `c.withinAllowance('usdc_payouts')` on a parameter limits its amount
+- `{ send: true, etherWithinAllowance: 'eth_budget' }` limits the ETH sent along
+- `{ callWithinAllowance: 'daily_calls' }` limits the number of calls
+
+The keys of allowances and roles consist of 1 to 31 letters, digits, underscores
+or hyphens.
 
 ### Showing accounts and roles in the Zodiac app
 
-A constellation deploys whatever it describes, but only what you mark shows up
-in the Zodiac app for the rest of your org:
+Everything in a constellation gets deployed, but the rest of your org only sees
+in the Zodiac app what you mark:
 
 - **`vault: true`** on a Safe lists it under **Vaults**.
 - **`policy`** on a role lists it under **Policies**, labelled as given, so
@@ -405,16 +471,15 @@ in the Zodiac app for the rest of your org:
   export const description = 'Day-to-day treasury operations'
   ```
 
-  The role key (`treasury_ops`) is the policy's identity and its on-chain role
-  key, so renaming the label changes nothing on chain. Every Roles mod carrying
-  the key has to grant it the same way, and no two of them may act for the
-  same Safe. Allowances are not shared between them: each Roles mod tracks its
-  own balances, so a policy on three vaults has three budgets of every
-  allowance it uses.
+  Zodiac recognizes the policy by the role's key (`treasury_ops`), so you can
+  change the label at any time. To give several vaults the same policy, use the
+  same key on a Roles mod for each of them. The permissions then have to be the
+  same everywhere. Each Roles mod counts its allowances separately, so a policy
+  on three vaults has three budgets of every allowance it uses.
 
 ### Pushing the constellation
 
-The `push()` function takes all nodes and sends them to the Zodiac API. Pass either a named object (keys become refs) or an array:
+`zodiac push` pushes every named export of `constellation/index.ts`. To push from a script of your own, call `push()` with the nodes:
 
 ```ts
 import { push } from '@zodiaceco/sdk'
@@ -422,41 +487,32 @@ import { push } from '@zodiaceco/sdk'
 await push({ ggDao, ggDaoRoles, newSafe, newRoles })
 ```
 
-All referenced nodes must be included in the `push()` call.
+Include every node that another one refers to. `push()` uses the API key in the
+`ZODIAC_API_KEY` environment variable, or the one you pass:
 
-A node's ref is how the app follows it from one revision to the next, so
-renaming its export would make it a different node. To keep its identity
-independent of the name it is exported under, declare the ref on the node —
-it wins over the key, and is never pushed as state:
+```ts
+await push({ ggDao, newRoles }, { apiKey: '…' })
+```
+
+**Renaming exports.** Zodiac recognizes a node from one push to the next by its
+export name, so a renamed export counts as a different node. To be able to rename
+it, give the node a `ref` of its own, which is then used instead. It has to be
+unique within the constellation:
 
 ```ts
 export const mainTreasury = eth.safe['Treasury']({ ref: 'treasury' })
 ```
 
-Refs are unique within a constellation.
+**Link to your code.** Zodiac shows where the code of a constellation lives, and
+links to it. `zodiac push` takes the repository and the commit from git, without
+any credentials in the remote's URL, or from the workflow when it runs on GitHub.
+To set them yourself, use `--source <url>` and `--commit <sha>`, or the
+environment variables `ZODIAC_SOURCE` and `ZODIAC_COMMIT`. `push()` only sends
+what you pass as `{ source, commit }`. Without a source, Zodiac keeps the one it
+has.
 
-By default, `push()` creates an API client from the `ZODIAC_API_KEY` environment variable. You can pass a custom client:
-
-```ts
-await push({ ggDao, newRoles }, { api: new ApiClient({ apiKey: '...' }) })
-```
-
-Zodiac shows each constellation's source, the place its code lives, and links
-to it. `zodiac push` sends the web page of the git repository the entrypoint is
-checked out from, so a push from a clone of `git@github.com:org/repo.git` shows
-up as `org/repo`. The remote's credentials never leave your machine. In a
-GitHub workflow the repository the workflow runs for is sent instead. To name a
-different source, set `ZODIAC_SOURCE` or pass `--source <url>`; when calling
-`push()` yourself, pass `{ source }`. A push that names no source keeps the one
-Zodiac already holds. Along with the source, `zodiac push` sends the commit the
-entrypoint is checked out at (`GITHUB_SHA` in a workflow); set `ZODIAC_COMMIT`,
-pass `--commit <sha>` or `{ commit }` to name another. A workflow can also push
-without an API key, see [Pushing from GitHub Actions](#pushing-from-github-actions).
-
-When Zodiac refuses a constellation as it stands — a policy it could not hold,
-a key it cannot encode — `push()` rejects with a `ConstellationRejectedError`
-that lists every issue, starting at the node you pushed. `zodiac push` prints
-it like this:
+**Errors.** When Zodiac can't accept a constellation, `push()` throws a `ConstellationRejectedError`
+that lists every issue and where it is. `zodiac push` prints it like this:
 
 ```
 Zodiac refused the constellation "Production". Some policies of this constellation cannot be held in Zodiac:
@@ -465,9 +521,9 @@ Zodiac refused the constellation "Production". Some policies of this constellati
 
 ### Planning the deployment
 
-`plan()` takes the nodes a push takes and returns the transactions that
-deploying them would take. Zodiac plans them as it does in the app, but stores
-and sends nothing:
+`plan()` tells you which transactions a deployment would take, for example to
+test your setup on a fork. It takes the same nodes as `push()`. Zodiac plans the
+transactions as it does in the app, but stores and sends nothing:
 
 ```ts
 import { plan } from '@zodiaceco/sdk'
@@ -478,22 +534,69 @@ const [{ accounts, transactions }] = await plan(
 )
 ```
 
-- `transactions` lists, in the order they have to land, who sends which calls.
-  The calls of one transaction are meant to land together, so a Safe sends them
-  as one batch.
+- `transactions` lists who has to send which calls, in order. The calls of one
+  transaction belong together, so a Safe sends them as one batch.
 - `accounts` holds every node with the address it will have.
 - `setupSafe` is the account that deploys new nodes, and their addresses can
   depend on it. It defaults to your personal Safe; an organization API key or a
   GitHub workflow has to name it, even if only existing accounts change.
 
-A plan is the difference to the latest state of the live chain, so it goes out of
-date when the accounts change. It also knows nothing of a deployment of the same
-constellation that is pending in the app.
+A plan starts from the current state of the live chain, so make a new one when
+the accounts have changed. It doesn't take into account deployments that are
+still pending in the app.
 
-To test against the accounts as Zodiac would deploy them, send the calls to a
-fork of the latest block, impersonating each `from`. Do so before anything else
-acts as one of the new accounts: an address that has sent a transaction can no
-longer be deployed to.
+To test against the accounts as Zodiac would deploy them, fork the latest block
+and send the calls there, impersonating each `from`. Do this before your test
+sends anything from one of the new accounts, because nothing can be deployed to
+an address that has already sent a transaction.
+
+## Pushing from GitHub Actions
+
+Let a GitHub workflow push whenever a change is merged, so that your org's setup
+only changes through reviewed pull requests. To set this up, run
+
+```sh
+npx zodiac init github
+```
+
+It writes two workflows:
+
+- `.github/workflows/zodiac-check.yml` runs on pull requests and has Zodiac check
+  the code, without pushing it.
+- `.github/workflows/zodiac.yml` runs when the default branch changes, and pushes.
+
+An admin of your org then has to add the repository under **Organization settings
+→ Trusted publishers**.
+
+The workflows need no API key. GitHub gives each run a token that proves which
+repository and commit it runs for (an OIDC token), and Zodiac exchanges it for a
+short-lived token of your org. What is pushed this way shows as verified in
+Zodiac.
+
+The workflows use the `organizationId` in your config. If there is none yet,
+`zodiac init github` takes it from `--organization <id>`, from your last pull or
+from your API key, and writes it to a new config or prints the line to add. They
+push what your project has: the constellations in `constellation/index.ts`, the
+[mandates](#mandate-api) in `mandates/index.ts`, or both.
+
+To use the CLI in a workflow of your own, give the job
+`permissions: id-token: write` and set no API key, since a key would be used
+instead. `ZODIAC_ORGANIZATION_ID` overrides the organization of the config. The
+source and commit come from GitHub's token, so `--source` and `--commit` can't
+name others.
+
+Scripts that call `push()` or `pushMandates()` exchange the token themselves:
+
+```ts
+import { exchangeGitHubOidcToken } from '@zodiaceco/sdk'
+
+const { token, source, commit } = await exchangeGitHubOidcToken({
+  organizationId: '3f1c2b7e-…',
+})
+
+await push({ dao, roles }, { apiKey: token, source, commit })
+await pushMandates({ treasury }, { apiKey: token, source, commit })
+```
 
 ## Mandate API
 
@@ -502,11 +605,13 @@ longer be deployed to.
 > Zodiac stores for them will change in breaking ways, without notice and
 > without a major version bump. Do not rely on them yet.
 
-A mandate says how the vaults of a workspace are meant to be invested: the
-sleeves it is split into, the classes of assets each sleeve holds and the share
-each class is planned to take, and the tokens that belong to each class. Pushing
-a mandate needs an **organization** API key (`zodiac init` asks which kind to
-mint).
+A mandate says how the assets in the vaults of a workspace are meant to be
+invested. It splits them into _sleeves_, such as "Liquidity" and "Growth". Each
+sleeve holds _classes_ of assets, such as stablecoins, with the share each class
+is planned to take and the tokens that belong to it. A _counterparty_ is who you
+depend on for an asset, such as the issuer of a stablecoin. Pushing a mandate
+needs an **organization** API key (see
+[Getting started](#2-connect-the-project-to-zodiac)).
 
 ```ts
 // mandates/index.ts
@@ -516,7 +621,7 @@ export const treasury = mandate({
   workspace: 'GG',
   label: 'Treasury',
   chain: 1,
-  screeningThreshold: 10_000,
+  screeningThreshold: 10_000, // screen transactions from $10,000 on
   vaults: ['GG DAO'], // vault labels from `pull-org`, or addresses
   sleeves: {
     liquidity: {
@@ -648,53 +753,6 @@ Zodiac refused the mandate treasury ("Treasury"). Some vaults of this mandate ar
 
 `zodiac mandate list` prints the mandates of every workspace, or of one with
 `--workspace <name>`.
-
-### Pushing from GitHub Actions
-
-A GitHub workflow can push constellations and mandates without an API key. It
-proves which repository and commit it runs for with the OIDC token GitHub gives
-each run, and Zodiac trades that token for a short-lived one of the
-organization that trusts the repository. Mandate versions and constellation
-revisions pushed this way show as verified.
-
-```sh
-zodiac init github
-```
-
-writes two workflows. `.github/workflows/zodiac.yml` runs only on pushes to
-the default branch and pushes the constellations and mandates, so they only
-change once a change has been reviewed and merged.
-`.github/workflows/zodiac-check.yml` runs on pull requests and only has Zodiac
-check them (`--dry-run`). The workflows push what the project has an
-entrypoint for, at `constellation/index.ts` and `mandates/index.ts`, and the
-mandates when it has neither. Both use the
-organization your config's `organizationId` names. If the config doesn't name one yet, `zodiac init
-github` takes it from `--organization <id>`, the organization `pull-org`
-pulled, or the one your API key belongs to. It then writes a new config with
-the ID, or prints the line to add to the config you have. An admin of the
-organization then adds the repository under **Organization settings → Trusted
-publishers**.
-
-In a GitHub Actions job that may request an OIDC token
-(`permissions: id-token: write`), the CLI exchanges that token when no API key
-is set. It uses the config's `organizationId`, which `ZODIAC_ORGANIZATION_ID`
-overrides. A push then
-takes its source and commit from the token: `--source` and `--commit` may only
-repeat them. An API key that is set still wins.
-
-Scripts that push with `push()` or `pushMandates()` exchange the token
-themselves:
-
-```ts
-import { exchangeGitHubOidcToken } from '@zodiaceco/sdk'
-
-const { token, source, commit } = await exchangeGitHubOidcToken({
-  organizationId: '3f1c2b7e-…',
-})
-
-await push({ dao, roles }, { apiKey: token, source, commit })
-await pushMandates({ treasury }, { apiKey: token, source, commit })
-```
 
 ## CLI reference
 
