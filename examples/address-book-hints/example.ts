@@ -1,9 +1,14 @@
 import { address, chainAddresses } from '../../src/addressBook/address'
+import type { Members } from '../../src/constellations'
 
 const eth = { address: chainAddresses({ all: {} }, {}, 1) }
 
 // Refers to an entry by its current name.
 export const binance = eth.address['Binance deposit']
+
+// A name the address book does not have, used without naming an address:
+// error.
+export const members: Members = [eth.address['Binance deposit 2']]
 
 // Repeats the address book's name: no hint.
 export const same = eth.address['Partner treasury']({

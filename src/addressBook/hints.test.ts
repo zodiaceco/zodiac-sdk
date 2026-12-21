@@ -17,12 +17,20 @@ describe('address book hints', () => {
     ])
   })
 
-  it('shows the address book names on the declared address', async () => {
+  it('says in the hint how the address book names the address', async () => {
     await import(join(dir, 'render.ts'))
 
-    expect(hoverAddressAfter("'Partner vault'")).toBe(
-      `In the address book as "Partner treasury" on chain 1. A declaration with another name renames it when pushed. Ignore this if that is what you want, or use the address book's name.`
+    expect(hints()).toContain(
+      `The signature '(props: InAddressBookAs<"“Partner treasury” on chain 1", "0xaaaa00000000000000000000000000000000aaaa", readonly [1]>): AddressRef' of 'eth.address.Partner vault' is deprecated.`
     )
+  })
+
+  it('refuses a name the address book does not have as an address', async () => {
+    await import(join(dir, 'render.ts'))
+
+    expect(errors()).toEqual([
+      "Type 'NotInAddressBook<1>' is not assignable to type 'AddressOrRef'.",
+    ])
   })
 
   it('stays fast for a large address book', () => {
@@ -74,28 +82,25 @@ const service = () => {
 
 const example = join(dir, 'example.ts')
 
-const struckThrough = () => {
-  const source = readFileSync(example, 'utf8')
-  const languageService = service()
-
-  expect(
-    languageService
-      .getSemanticDiagnostics(example)
-      .map(({ messageText }) =>
-        ts.flattenDiagnosticMessageText(messageText, ' ')
-      )
-  ).toEqual([])
-
-  return languageService
+const deprecations = () =>
+  service()
     .getSuggestionDiagnostics(example)
     .filter(({ reportsDeprecated }) => reportsDeprecated)
-    .map(({ start, length }) => source.slice(start, start + (length ?? 0)))
-}
 
-const hoverAddressAfter = (marker: string) => {
+const struckThrough = () => {
   const source = readFileSync(example, 'utf8')
-  const position = source.indexOf('address:', source.indexOf(marker)) + 1
-  const info = service().getQuickInfoAtPosition(example, position)
 
-  return info?.tags?.map(({ text }) => ts.displayPartsToString(text)).join('')
+  return deprecations().map(({ start, length }) =>
+    source.slice(start, start + (length ?? 0))
+  )
 }
+
+const hints = () =>
+  deprecations().map(({ messageText }) =>
+    ts.flattenDiagnosticMessageText(messageText, ' ')
+  )
+
+const errors = () =>
+  service()
+    .getSemanticDiagnostics(example)
+    .map(({ messageText }) => ts.flattenDiagnosticMessageText(messageText, ' '))

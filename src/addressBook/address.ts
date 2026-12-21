@@ -2,13 +2,13 @@ import type { Address, ChainId } from '@zodiaceco/api-types'
 import type { Chains } from './changes'
 
 /** An address named in the address book, or by code. */
-export type AddressRef = Readonly<{
-  type: 'ADDRESS'
-  label: string
-  address: Address
+export interface AddressRef {
+  readonly type: 'ADDRESS'
+  readonly label: string
+  readonly address: Address
   /** Set when code says what the address is called. */
-  chains?: Chains
-}>
+  readonly chains?: Chains
+}
 
 type GeneratedAddressBook = {
   names: { all: {}; hidden: {} }
@@ -52,22 +52,36 @@ type Hint<K, A, C> = K extends keyof Shown
   ? A extends keyof Shown[K]
     ? Shown[K][A] extends ShownOn
       ? Repeats<Shown[K][A], C> extends true
-        ? { address: never }
+        ? never
         : HintFor<A>
       : HintFor<A>
     : HintFor<A>
   : HintFor<A>
 
-type HintFor<A> = A extends keyof Hints ? Hints[A] : { address: never }
+type HintFor<A> = A extends keyof Hints
+  ? Hints[A] extends string
+    ? Hints[A]
+    : never
+  : never
+
+/**
+ * A declaration naming an address the address book names otherwise. The
+ * editor prints this type in its deprecation hint, so `Names` says how the
+ * book names it.
+ */
+export interface InAddressBookAs<Names extends string, A, C> {
+  address: [Names] extends [never] ? never : [C] extends [never] ? never : A
+  chains?: C
+}
 
 /**
  * Says what an address is called. Pushing stages it in the address book import
  * for review.
  */
 export interface DeclareOnChain<K extends string, Ch extends ChainId> {
-  /** @deprecated The address book names this address otherwise. Hover `address` to see how. */
+  /** @deprecated Pushing renames this address in the address book. Ignore this if that is what you want, or use the address book's name. */
   <const A extends HexAddress, const C extends Chains = readonly [Ch]>(
-    props: { address: A; chains?: C } & Hint<K, A, C>
+    props: InAddressBookAs<Hint<K, A, C>, A, C>
   ): AddressRef
   <const A extends HexAddress>(props: {
     address: A
@@ -77,15 +91,30 @@ export interface DeclareOnChain<K extends string, Ch extends ChainId> {
 }
 
 export interface Declare<K extends string> {
-  /** @deprecated The address book names this address otherwise. Hover `address` to see how. */
-  <const A extends HexAddress, const C extends Chains>(
-    props: { address: A; chains: C } & Hint<K, A, C>
+  /** @deprecated Pushing renames this address in the address book. Ignore this if that is what you want, or use the address book's name. */
+  <const A extends HexAddress, const C extends Chains = never>(
+    props: InAddressBookAs<Hint<K, A, C>, A, C>
   ): AddressRef
   <const A extends HexAddress>(props: {
     address: A
     chains: Chains
   }): AddressRef
 }
+
+/**
+ * A name the address book does not have on this chain. It can only be
+ * declared: used as an address, it fails with this type's name.
+ */
+export interface NotInAddressBook<Ch extends ChainId> extends DeclareOnChain<
+  string,
+  Ch
+> {}
+
+/** A name the address book has on other chains only. */
+export interface NotOnThisChain<
+  K extends string,
+  Ch extends ChainId,
+> extends DeclareOnChain<K, Ch> {}
 
 type NamesOn<Ch extends ChainId> = Omit<
   Book['names']['all'],
@@ -95,10 +124,13 @@ type NamesOn<Ch extends ChainId> = Omit<
 
 /** The address book on one chain: names to refer to, and to declare. */
 export type ChainAddressAccessor<Ch extends ChainId> = {
-  readonly [K in keyof NamesOn<Ch> & string]: AddressRef
+  readonly [K in keyof NamesOn<Ch> & string]: AddressRef & DeclareOnChain<K, Ch>
 } & {
-  readonly [K in keyof Shown & string]: DeclareOnChain<K, Ch>
-} & { readonly [name: string]: DeclareOnChain<string, Ch> }
+  readonly [K in Exclude<
+    keyof Shown & string,
+    keyof NamesOn<Ch>
+  >]: NotOnThisChain<K, Ch>
+} & { readonly [name: string]: NotInAddressBook<Ch> }
 
 /** Names addresses outside a constellation, so the chains are always given. */
 export type AddressAccessor = {
@@ -144,13 +176,27 @@ export const chainAddresses = <Ch extends ChainId>(
           names[chain]?.[label] ??
           (hidden[chain]?.includes(label) ? undefined : names.all[label])
 
-        return Object.assign(
-          declarer(label, [chain]),
-          known == null ? {} : { type: 'ADDRESS', label, address: known }
-        )
+        const declare = declarer(label, [chain])
+
+        if (known == null) {
+          unknownNames.set(declare, label)
+          return declare
+        }
+
+        return Object.assign(declare, {
+          type: 'ADDRESS',
+          label,
+          address: known,
+        })
       },
     }
   ) as ChainAddressAccessor<Ch>
+
+const unknownNames = new WeakMap<object, string>()
+
+/** The name, if `value` is a name the address book does not have, used bare. */
+export const findUnknownName = (value: unknown) =>
+  typeof value === 'function' ? unknownNames.get(value) : undefined
 
 const declarer =
   (label: string, defaultChains: Chains | null) =>

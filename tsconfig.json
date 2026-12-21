@@ -70,5 +70,5 @@
     }
   },
   // A package of its own, with its own tsconfig.
-  "exclude": ["node_modules", "dist", "create"]
+  "exclude": ["node_modules", "dist", "create", "examples"]
 }

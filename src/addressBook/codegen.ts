@@ -10,9 +10,8 @@ import type { AddressBookEntry } from './changes'
  *   instead.
  * - `shown` says, per name and address, where that name shows, so a
  *   declaration that only repeats it stays quiet.
- * - `hints` carries, per address, the message an editor shows on a
- *   declaration that names it otherwise. JSDoc cannot be computed by a type,
- *   so every message is written out here.
+ * - `hints` says, per address, how the book names it. An editor prints it in
+ *   the hint on a declaration that names the address otherwise.
  */
 export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
   const names = {
@@ -152,21 +151,18 @@ const shownType = (entries: readonly AddressBookEntry[]) =>
 const hintsType = (entries: readonly AddressBookEntry[]) =>
   object(
     [...Map.groupBy(entries, ({ address }) => address)].map(
-      ([address, named]) => [
-        address,
-        `{\n      /** @deprecated ${describeNames(named)} A declaration with another name renames it when pushed. Ignore this if that is what you want, or use the address book's name. */\n      readonly address: ${JSON.stringify(address)}\n    }`,
-      ]
+      ([address, named]) => [address, JSON.stringify(describeNames(named))]
     )
   )
 
 const describeNames = (named: readonly AddressBookEntry[]) =>
-  `In the address book as ${named
+  named
     .toSorted((a, b) => (a.chains === 'all' ? -1 : b.chains === 'all' ? 1 : 0))
     .map(
       ({ name, chains }) =>
-        `"${name}" ${chains === 'all' ? 'on every chain' : `on chain ${chains.join(', ')}`}`
+        `“${name}” ${chains === 'all' ? 'on every chain' : `on chain ${chains.join(', ')}`}`
     )
-    .join(' and ')}.`
+    .join(' and ')
 
 const union = (members: readonly string[]) =>
   members.length === 0 ? 'never' : [...new Set(members)].join(' | ')

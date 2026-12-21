@@ -1,5 +1,6 @@
 import type { Address, ChainId } from '@zodiaceco/api-types'
 import { UUID } from 'crypto'
+import type { AddressRef } from '../addressBook/address'
 import {
   findWorkspace,
   loadCodegen,
@@ -94,7 +95,7 @@ export type NodeRef = Readonly<{
 /** A blockchain address (checksummed or lowercase) or a reference to another
  * node in the constellation. Values are normalized to lowercase before being
  * sent to the API. */
-type AddressOrRef = Address | NodeRef
+type AddressOrRef = Address | NodeRef | AddressRef
 
 /** A role's members: addresses, users or nodes. */
 export type Members = readonly AddressOrRef[]
@@ -131,7 +132,7 @@ export type SafeNode = NodeBase &
      * address that leaves them as they are on chain. */
     owners?: readonly AddressOrRef[]
     /** Module addresses or node references enabled on the safe. */
-    modules?: readonly (string | NodeRef)[]
+    modules?: readonly AddressOrRef[]
     /** Whether this safe shall appear as a vault in the workspace. @default false */
     vault?: boolean
   }>
@@ -177,7 +178,7 @@ export type DelayNode = NodeBase &
     /** Seconds a transaction stays executable once its cooldown has passed. */
     expiration?: bigint
     /** Module addresses or node references enabled on the delay. */
-    modules?: readonly (string | NodeRef)[]
+    modules?: readonly AddressOrRef[]
   }>
 
 /** Any complete node that can be passed to `push()`. */
