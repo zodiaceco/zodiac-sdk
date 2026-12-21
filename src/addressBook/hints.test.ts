@@ -33,6 +33,20 @@ describe('address book hints', () => {
     ])
   })
 
+  it('shows the address of a name the address book has', async () => {
+    await import(join(dir, 'render.ts'))
+
+    const source = readFileSync(example, 'utf8')
+    const info = service().getQuickInfoAtPosition(
+      example,
+      source.indexOf('binance =')
+    )
+
+    expect(ts.displayPartsToString(info?.displayParts)).toBe(
+      'const binance: InAddressBook<"Binance deposit", "0xcccc00000000000000000000000000000000cccc", 1>'
+    )
+  })
+
   it('stays fast for a large address book', () => {
     const entries = Array.from({ length: 3000 }, (_, index) => ({
       address:

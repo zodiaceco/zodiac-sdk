@@ -102,6 +102,20 @@ export interface Declare<K extends string> {
 }
 
 /**
+ * A name the address book has on this chain. Its type names the address, so
+ * an editor shows it on hover.
+ */
+export interface InAddressBook<
+  K extends string,
+  A extends Address,
+  Ch extends ChainId,
+>
+  extends AddressRef, DeclareOnChain<K, Ch> {
+  readonly label: K
+  readonly address: A
+}
+
+/**
  * A name the address book does not have on this chain. It can only be
  * declared: used as an address, it fails with this type's name.
  */
@@ -124,7 +138,11 @@ type NamesOn<Ch extends ChainId> = Omit<
 
 /** The address book on one chain: names to refer to, and to declare. */
 export type ChainAddressAccessor<Ch extends ChainId> = {
-  readonly [K in keyof NamesOn<Ch> & string]: AddressRef & DeclareOnChain<K, Ch>
+  readonly [K in keyof NamesOn<Ch> & string]: InAddressBook<
+    K,
+    NamesOn<Ch>[K] extends Address ? NamesOn<Ch>[K] : Address,
+    Ch
+  >
 } & {
   readonly [K in Exclude<
     keyof Shown & string,
