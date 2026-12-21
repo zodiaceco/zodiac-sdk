@@ -456,6 +456,39 @@ describe('push', () => {
       ])
     })
 
+    // Two accounts may share a name, and only their addresses tell them apart.
+    it('is told apart by its address from a pushed account of the same name', async () => {
+      const eth = setup()
+      const pushed = eth.safe['Twin']({
+        address: '0x1111000000000000000000000000000000001111',
+      })
+      const other = eth.safe['Twin']({
+        address: '0x2222000000000000000000000000000000002222',
+      })
+      const roles = eth.roles['New Roles']({ nonce: 0n, target: other })
+
+      const { api, lastPayload } = mockApi()
+      await push({ pushed, roles }, { api })
+
+      expect(lastPayload().specification[1]).toMatchObject({
+        target: '0x2222000000000000000000000000000000002222',
+      })
+    })
+
+    it('is referenced by its ref when the same account is pushed', async () => {
+      const eth = setup()
+      const dao = eth.safe['GG DAO']({ threshold: 2 })
+      const roles = eth.roles['New Roles']({
+        nonce: 0n,
+        target: eth.safe['GG DAO'],
+      })
+
+      const { api, lastPayload } = mockApi()
+      await push({ dao, roles }, { api })
+
+      expect(lastPayload().specification[1]).toMatchObject({ target: '$dao' })
+    })
+
     it('has to be pushed when it is new', async () => {
       const eth = setup()
       const safe = eth.safe['New Safe']({

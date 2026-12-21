@@ -10,6 +10,7 @@ import {
   toAnnotation,
 } from '../permissionEntries'
 import {
+  addressKey,
   constellationKey,
   isConstellationNode,
   labelKey,
@@ -227,7 +228,7 @@ function referenceTo(
   const ref =
     constellationKey(node._constellation) ===
     constellationKey(from._constellation)
-      ? (refs.byIdentity.get(node) ?? refs.byLabel.get(labelKey(node)))
+      ? (refs.byIdentity.get(node) ?? findPushedRef(node, refs))
       : undefined
 
   if (ref != null) {
@@ -240,6 +241,23 @@ function referenceTo(
   )
 
   return node.address.toLowerCase()
+}
+
+/**
+ * Accessors hand out a fresh node on every access, so a reference finds the
+ * pushed node it stands for by what it names: an account by its address, since
+ * accounts may share a name, and a new node, which has no address yet, by its
+ * name.
+ */
+function findPushedRef(
+  node: ConstellationNodeInternal,
+  refs: RefsIndex
+): string | undefined {
+  const key = addressKey(node)
+
+  return key == null
+    ? refs.byLabel.get(labelKey(node))
+    : refs.byAddress.get(key)
 }
 
 function stringifyBigints(value: unknown): unknown {
