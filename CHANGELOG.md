@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.17.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.16.0...v2.17.0) (2026-12-22)
+
+
+### Features
+
+* name addresses in code, with pull and push ([#130](https://github.com/zodiaceco/zodiac-sdk/issues/130)) ([f762549](https://github.com/zodiaceco/zodiac-sdk/commit/f76254906675997c3ba879a8c78bcdf29f427461))
+
 ## [2.16.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.15.0...v2.16.0) (2026-12-21)
 
 
