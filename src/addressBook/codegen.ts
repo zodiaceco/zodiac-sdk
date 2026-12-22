@@ -202,4 +202,11 @@ const union = (members: readonly string[]) =>
 const object = (props: readonly (readonly [string, string])[]) =>
   props.length === 0
     ? '{}'
-    : `{ ${props.map(([key, type]) => `readonly ${JSON.stringify(key)}: ${type}`).join('; ')} }`
+    : `{ ${props.map(([key, type]) => `readonly ${propertyName(key)}: ${type}`).join('; ')} }`
+
+/**
+ * A chain id keys a type by the number, as code holds it: quoted, `keyof`
+ * would have only the string, which no chain id extends.
+ */
+const propertyName = (key: string) =>
+  /^\d+$/.test(key) && String(Number(key)) === key ? key : JSON.stringify(key)

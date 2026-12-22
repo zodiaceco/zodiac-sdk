@@ -6,6 +6,9 @@ const eth = { address: chainAddresses({ all: {} }, {}, 1) }
 // Refers to an entry by its current name.
 export const binance = eth.address['Binance deposit']
 
+// Refers to an entry the address book has on this chain only.
+export const partner: Members = [eth.address['Partner treasury']]
+
 // A name the address book does not have, used without naming an address:
 // error.
 export const members: Members = [eth.address['Binance deposit 2']]
