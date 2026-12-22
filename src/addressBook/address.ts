@@ -89,7 +89,8 @@ export interface InAddressBookAs<Names extends string, A, C> {
 export interface DeclareOnChain<K extends string, Ch extends ChainId> {
   /** @deprecated Pushing renames this address in the address book. Ignore this if that is what you want, or use the address book's name. */
   <const A extends HexAddress, const C extends Chains = readonly [Ch]>(
-    props: InAddressBookAs<Hint<K, A, C>, A, C> & HintDoc<Hint<K, A, C>, A>
+    props: InAddressBookAs<Hint<K, Lowercase<A>, C>, A, C> &
+      HintDoc<Hint<K, Lowercase<A>, C>, Lowercase<A>>
   ): AddressRef
   <const A extends HexAddress>(props: {
     address: A
@@ -101,7 +102,8 @@ export interface DeclareOnChain<K extends string, Ch extends ChainId> {
 export interface Declare<K extends string> {
   /** @deprecated Pushing renames this address in the address book. Ignore this if that is what you want, or use the address book's name. */
   <const A extends HexAddress, const C extends Chains = never>(
-    props: InAddressBookAs<Hint<K, A, C>, A, C> & HintDoc<Hint<K, A, C>, A>
+    props: InAddressBookAs<Hint<K, Lowercase<A>, C>, A, C> &
+      HintDoc<Hint<K, Lowercase<A>, C>, Lowercase<A>>
   ): AddressRef
   <const A extends HexAddress>(props: {
     address: A

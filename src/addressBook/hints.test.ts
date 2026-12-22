@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { readFileSync, writeFileSync } from 'fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import ts from 'typescript'
 import { renderAddressBook } from './codegen'
@@ -12,6 +12,7 @@ describe('address book hints', () => {
 
     expect(struckThrough()).toEqual([
       "'Partner vault'",
+      "'Partner vault'",
       "'Operations'",
       "'Ops wallet'",
     ])
@@ -21,7 +22,7 @@ describe('address book hints', () => {
     await import(join(dir, 'render.ts'))
 
     expect(hints()).toContain(
-      `The signature '(props: InAddressBookAs<"“Partner treasury” on chain 1", "0xaaaa00000000000000000000000000000000aaaa", readonly [1]> & { readonly address: "0xaaaa00000000000000000000000000000000aaaa"; }): AddressRef' of 'eth.address.Partner vault' is deprecated.`
+      `The signature '(props: InAddressBookAs<"“Partner treasury” on chain 1", "0xaaaa00000000000000000000000000000000aaaa", readonly [1]> & { readonly address: \`0x\${string}\`; }): AddressRef' of 'eth.address.Partner vault' is deprecated.`
     )
   })
 
@@ -70,23 +71,27 @@ describe('address book hints', () => {
       name: `Entry ${index}`,
       chains: [1] as const,
     }))
-    const file = join(dir, 'generated.d.ts')
-    const original = readFileSync(file, 'utf8')
+    // Next to the example, so its relative imports still resolve.
+    const copy = mkdtempSync(join(dir, '../address-book-hints-'))
 
     try {
-      writeFileSync(file, `${renderAddressBook(entries).types}\n`)
+      cpSync(dir, copy, { recursive: true })
+      writeFileSync(
+        join(copy, 'generated.d.ts'),
+        `${renderAddressBook(entries).types}\n`
+      )
       const start = performance.now()
-      struckThrough()
+      struckThrough(copy)
       expect(performance.now() - start).toBeLessThan(5000)
     } finally {
-      writeFileSync(file, original)
+      rmSync(copy, { recursive: true })
     }
   })
 })
 
-const service = () => {
+const service = (root = dir) => {
   const config = ts.getParsedCommandLineOfConfigFile(
-    join(dir, 'tsconfig.json'),
+    join(root, 'tsconfig.json'),
     {},
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} }
   )
@@ -100,7 +105,7 @@ const service = () => {
       ts.sys.fileExists(file)
         ? ts.ScriptSnapshot.fromString(readFileSync(file, 'utf8'))
         : undefined,
-    getCurrentDirectory: () => dir,
+    getCurrentDirectory: () => root,
     getCompilationSettings: () => config.options,
     getDefaultLibFileName: ts.getDefaultLibFilePath,
     fileExists: ts.sys.fileExists,
@@ -110,17 +115,19 @@ const service = () => {
   })
 }
 
-const example = join(dir, 'example.ts')
+const exampleIn = (root: string) => join(root, 'example.ts')
 
-const deprecations = () =>
-  service()
-    .getSuggestionDiagnostics(example)
+const example = exampleIn(dir)
+
+const deprecations = (root = dir) =>
+  service(root)
+    .getSuggestionDiagnostics(exampleIn(root))
     .filter(({ reportsDeprecated }) => reportsDeprecated)
 
-const struckThrough = () => {
-  const source = readFileSync(example, 'utf8')
+const struckThrough = (root = dir) => {
+  const source = readFileSync(exampleIn(root), 'utf8')
 
-  return deprecations().map(({ start, length }) =>
+  return deprecations(root).map(({ start, length }) =>
     source.slice(start, start + (length ?? 0))
   )
 }

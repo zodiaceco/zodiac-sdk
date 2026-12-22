@@ -30,4 +30,71 @@ describe('chainAddresses', () => {
       'address'
     )
   })
+
+  it("offers the chain's address where a name for every chain names another", () => {
+    const { names, hidden } = load([
+      {
+        address: '0xbbbb00000000000000000000000000000000bbbb',
+        name: 'Treasury',
+        chains: 'all',
+      },
+      {
+        address: '0xcccc00000000000000000000000000000000cccc',
+        name: 'Treasury',
+        chains: [1],
+      },
+    ])
+
+    expect(chainAddresses(names, hidden, 1)['Treasury']).toHaveProperty(
+      'address',
+      '0xcccc00000000000000000000000000000000cccc'
+    )
+  })
+
+  it('does not offer a shared name for every chain where the chain names the address itself', () => {
+    const { names, hidden } = load([
+      {
+        address: '0xbbbb00000000000000000000000000000000bbbb',
+        name: 'Dup',
+        chains: 'all',
+      },
+      {
+        address: '0xdddd00000000000000000000000000000000dddd',
+        name: 'Dup',
+        chains: 'all',
+      },
+      {
+        address: '0xdddd00000000000000000000000000000000dddd',
+        name: 'Own',
+        chains: [1],
+      },
+    ])
+
+    expect(hidden[1]).toEqual([
+      'Dup (0xdddd00000000000000000000000000000000dddd)',
+    ])
+    expect(
+      chainAddresses(names, hidden, 1)[
+        'Dup (0xdddd00000000000000000000000000000000dddd)'
+      ]
+    ).not.toHaveProperty('address')
+  })
 })
+
+describe('renderAddressBook', () => {
+  it('keeps a name from adding tags to or ending its explanation', () => {
+    const { types } = renderAddressBook([
+      {
+        address: '0xbbbb00000000000000000000000000000000bbbb',
+        name: 'Ops\n@see evil */ x',
+        chains: 'all',
+      },
+    ])
+
+    expect(types).toContain('“Ops ＠see evil *∕ x” on every chain')
+  })
+})
+
+function load(entries: Parameters<typeof renderAddressBook>[0]) {
+  return new Function(`return ${renderAddressBook(entries).value}`)()
+}

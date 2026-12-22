@@ -20,6 +20,11 @@ export const renamed = eth.address['Partner vault']({
   address: '0xaaaa00000000000000000000000000000000aaaa',
 })
 
+// The same, with the address checksummed: hint.
+export const renamedChecksummed = eth.address['Partner vault']({
+  address: '0xAAAA00000000000000000000000000000000aaaa',
+})
+
 // Names an address the book does not know: no hint.
 export const added = eth.address['New counterparty']({
   address: '0xdddd00000000000000000000000000000000dddd',

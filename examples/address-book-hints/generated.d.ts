@@ -10,13 +10,13 @@ declare global {
     hints: { readonly "0xaaaa00000000000000000000000000000000aaaa": "“Partner treasury” on chain 1"; readonly "0xbbbb00000000000000000000000000000000bbbb": "“Ops wallet” on every chain and “Ops wallet (Gnosis)” on chain 100"; readonly "0xcccc00000000000000000000000000000000cccc": "“Binance deposit” on every chain" }
     docs: { readonly "0xaaaa00000000000000000000000000000000aaaa": {
       /** @deprecated In the address book as “Partner treasury” on chain 1. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name. */
-      readonly address: "0xaaaa00000000000000000000000000000000aaaa"
+      readonly address: `0x${string}`
     }; readonly "0xbbbb00000000000000000000000000000000bbbb": {
       /** @deprecated In the address book as “Ops wallet” on every chain and “Ops wallet (Gnosis)” on chain 100. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name. */
-      readonly address: "0xbbbb00000000000000000000000000000000bbbb"
+      readonly address: `0x${string}`
     }; readonly "0xcccc00000000000000000000000000000000cccc": {
       /** @deprecated In the address book as “Binance deposit” on every chain. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name. */
-      readonly address: "0xcccc00000000000000000000000000000000cccc"
+      readonly address: `0x${string}`
     } }
   }
 }

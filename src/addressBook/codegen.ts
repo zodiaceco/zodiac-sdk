@@ -31,7 +31,7 @@ export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
   }
 
   const hidden = Object.fromEntries(
-    chainsOf(entries).map((chain) => [chain, hiddenOn(entries, chain)])
+    chainsOf(entries).map((chain) => [chain, hiddenOn(names, entries, chain)])
   )
 
   return {
@@ -73,12 +73,19 @@ const chainsOf = (entries: readonly AddressBookEntry[]) =>
     ),
   ].toSorted((a, b) => a - b)
 
-/** The names for every chain that `chain` shows its own name for instead. */
-const hiddenOn = (entries: readonly AddressBookEntry[], chain: ChainId) =>
-  entries
+/**
+ * The names for every chain that `chain` does not offer: those of an address
+ * the chain names itself, and those the chain uses for another address.
+ */
+const hiddenOn = (
+  names: Record<string, Record<string, string>>,
+  entries: readonly AddressBookEntry[],
+  chain: ChainId
+) =>
+  Object.entries(names.all)
     .filter(
-      ({ chains, address }) =>
-        chains === 'all' &&
+      ([key, address]) =>
+        key in (names[chain] ?? {}) ||
         entries.some(
           (other) =>
             other.address === address &&
@@ -86,7 +93,7 @@ const hiddenOn = (entries: readonly AddressBookEntry[], chain: ChainId) =>
             other.chains.includes(chain)
         )
     )
-    .map(({ name }) => name)
+    .map(([key]) => key)
 
 const namesType = (
   entries: readonly AddressBookEntry[],
@@ -94,7 +101,7 @@ const namesType = (
 ) => {
   const chains = chainsOf(entries)
   const hidden = (chain: ChainId) =>
-    union(hiddenOn(entries, chain).map((name) => JSON.stringify(name)))
+    union(hiddenOn(names, entries, chain).map((key) => JSON.stringify(key)))
 
   return object([
     [
@@ -170,12 +177,15 @@ const docsType = (entries: readonly AddressBookEntry[]) =>
     [...Map.groupBy(entries, ({ address }) => address)].map(
       ([address, named]) => [
         address,
-        `{\n      /** @deprecated In the address book as ${comment(describeNames(named))}. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name. */\n      readonly address: ${JSON.stringify(address)}\n    }`,
+        `{\n      /** @deprecated In the address book as ${comment(describeNames(named))}. Pushing this declaration renames it. Ignore this if that is what you want, or use the address book's name. */\n      readonly address: \`0x\${string}\`\n    }`,
       ]
     )
   )
 
-const comment = (text: string) => text.replaceAll('*/', '*\\/')
+// A name is free text: a line break or an `@` would start a JSDoc tag of its
+// own, and `*/` would end the comment.
+const comment = (text: string) =>
+  text.replaceAll(/\s+/g, ' ').replaceAll('@', '＠').replaceAll('*/', '*∕')
 
 const describeNames = (named: readonly AddressBookEntry[]) =>
   named
