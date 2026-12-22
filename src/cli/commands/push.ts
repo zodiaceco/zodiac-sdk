@@ -180,7 +180,7 @@ const pushProject = async (
   if (declarations.length > 0) {
     await stageProjectDeclarations(declarations, {
       apiKey,
-      source: origin.source,
+      ...origin,
       openInBrowser,
     })
   }
@@ -196,13 +196,15 @@ const stageProjectDeclarations = async (
   {
     apiKey,
     source,
+    commit,
     openInBrowser,
-  }: { apiKey: string; source?: string; openInBrowser: boolean }
+  }: Origin & { apiKey: string; openInBrowser: boolean }
 ) => {
   try {
     const result = await stageDeclarations(declarations, {
       apiKey,
       source: source ?? 'zodiac push',
+      commit,
       book: loadCodegen().addressBook?.entries ?? [],
     })
 

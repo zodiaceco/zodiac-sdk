@@ -530,6 +530,7 @@ describe('pushEntrypoint', () => {
         await pushEntrypoint({
           ...declaring({ name: 'Ops', address: ops, chains: 'all' }),
           source: 'https://github.com/org/treasury',
+          commit: 'abc123',
         })
 
         expect(mockPush).toHaveBeenCalledWith({}, expect.anything())
@@ -538,6 +539,7 @@ describe('pushEntrypoint', () => {
           expect.objectContaining({
             apiKey: 'zodiac_from_config',
             source: 'https://github.com/org/treasury',
+            commit: 'abc123',
           })
         )
         expect(log).toHaveBeenCalledWith(

@@ -11,6 +11,8 @@ type StageOptions = {
   apiKey?: string
   /** Where the declarations come from, shown next to the import. */
   source: string
+  /** The commit of `source` they are pushed from. */
+  commit?: string
   /** The address book as the last pull saw it, to explain renames with. */
   book: readonly AddressBookEntry[]
 }
@@ -22,7 +24,7 @@ type StageOptions = {
  */
 export const stageDeclarations = async (
   declarations: readonly AddressDeclaration[],
-  { apiKey, source, book }: StageOptions
+  { apiKey, source, commit, book }: StageOptions
 ): Promise<StageAddressBookImportResult> => {
   for (const declaration of declarations) {
     const hint = describeHint(declaration, describeChanges(book, declaration))
@@ -34,6 +36,7 @@ export const stageDeclarations = async (
 
   return new AddressBookApiClient({ apiKey }).stageImport({
     source,
+    commit,
     entries: declarations.map(({ address, name, chains }) => ({
       address,
       name,
