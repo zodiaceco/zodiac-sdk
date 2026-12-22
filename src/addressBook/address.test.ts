@@ -18,6 +18,33 @@ const book = renderAddressBook([
 const { names, hidden } = new Function(`return ${book.value}`)()
 
 describe('chainAddresses', () => {
+  it('names an address `__proto__` or `constructor` like any other', () => {
+    const { names, hidden } = load([
+      {
+        address: '0xbbbb00000000000000000000000000000000bbbb',
+        name: '__proto__',
+        chains: 'all',
+      },
+      {
+        address: '0xcccc00000000000000000000000000000000cccc',
+        name: 'constructor',
+        chains: [1],
+      },
+    ])
+    const eth = chainAddresses(names, hidden, 1)
+    const gno = chainAddresses(names, hidden, 100)
+
+    expect(eth['__proto__']).toHaveProperty(
+      'address',
+      '0xbbbb00000000000000000000000000000000bbbb'
+    )
+    expect(eth['constructor']).toHaveProperty(
+      'address',
+      '0xcccc00000000000000000000000000000000cccc'
+    )
+    expect(gno['constructor']).not.toHaveProperty('address')
+  })
+
   it('refers to a name for every chain', () => {
     expect(chainAddresses(names, hidden, 1)['Ops wallet']).toHaveProperty(
       'address',

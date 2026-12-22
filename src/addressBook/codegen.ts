@@ -35,7 +35,9 @@ export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
   )
 
   return {
-    value: `{ entries: ${JSON.stringify(entries)}, names: ${JSON.stringify(names)}, hidden: ${JSON.stringify(hidden)} }`,
+    // Parsed rather than written as a literal, in which a name `__proto__`
+    // would set the prototype instead of naming an address.
+    value: `JSON.parse(${JSON.stringify(JSON.stringify({ entries, names, hidden }))})`,
     types: [
       'export declare const addressBook: {',
       '  readonly entries: readonly { readonly address: `0x${string}`; readonly name: string; readonly chains: "all" | readonly number[] }[]',
@@ -55,7 +57,7 @@ export const renderAddressBook = (entries: readonly AddressBookEntry[]) => {
 }
 
 const byName = (entries: readonly AddressBookEntry[]) => {
-  const result: Record<string, string> = {}
+  const result: Record<string, string> = Object.create(null)
   const taken = Map.groupBy(entries, ({ name }) => name)
 
   for (const { name, address } of entries) {

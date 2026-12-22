@@ -201,8 +201,10 @@ export const chainAddresses = <Ch extends ChainId>(
         if (typeof label !== 'string') return undefined
 
         const known =
-          names[chain]?.[label] ??
-          (hidden[chain]?.includes(label) ? undefined : names.all[label])
+          ownName(names[chain], label) ??
+          (hidden[chain]?.includes(label)
+            ? undefined
+            : ownName(names.all, label))
 
         const declare = declarer(label, [chain])
 
@@ -226,6 +228,11 @@ export const isAddressRef = (value: unknown): value is AddressRef =>
   value != null &&
   'type' in value &&
   value.type === 'ADDRESS'
+
+// A name is free text, and may be one every object inherits, like
+// `constructor`.
+const ownName = (names: Record<string, Address> | undefined, label: string) =>
+  names != null && Object.hasOwn(names, label) ? names[label] : undefined
 
 const unknownNames = new WeakMap<object, string>()
 

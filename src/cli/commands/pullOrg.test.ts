@@ -325,7 +325,9 @@ describe('pullOrg', () => {
       if (
         !ts.isBinaryExpression(expression) ||
         !ts.isPropertyAccessExpression(expression.left) ||
-        expression.left.expression.getText(js) !== 'exports'
+        expression.left.expression.getText(js) !== 'exports' ||
+        // Its type is the address book's own, not the one of its value.
+        expression.left.name.text === 'addressBook'
       ) {
         return []
       }
@@ -334,7 +336,7 @@ describe('pullOrg', () => {
       ]
     })
 
-    expect(asConst).toHaveLength(4)
+    expect(asConst).toHaveLength(3)
 
     writeFileSync(join(tmpDir, 'asConst.ts'), asConst.join('\n'))
     writeFileSync(
