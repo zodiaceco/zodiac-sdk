@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.16.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.15.0...v2.16.0) (2026-12-21)
+
+
+### Features
+
+* refer to a node you don't push by its address ([#128](https://github.com/zodiaceco/zodiac-sdk/issues/128)) ([08e0ff2](https://github.com/zodiaceco/zodiac-sdk/commit/08e0ff21d14d15e957ff7b6af8206638bc28a30d))
+
 ## [2.15.0](https://github.com/zodiaceco/zodiac-sdk/compare/v2.14.0...v2.15.0) (2026-12-18)
 
 
