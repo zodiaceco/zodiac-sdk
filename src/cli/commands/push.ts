@@ -1,7 +1,12 @@
 import { config as loadDotenv } from 'dotenv'
 import { dirname, resolve } from 'node:path'
 import open from 'open'
+import { findContradictions } from '../../addressBook/changes'
+import { collectDeclarations } from '../../addressBook/declarations'
+import { stageDeclarations } from '../../addressBook/stage'
 import { recordContracts } from '../../allow/project'
+import { ApiRequestError } from '../../api'
+import { loadCodegen } from '../../codegen'
 import {
   check,
   ConstellationRejectedError,
@@ -106,13 +111,28 @@ const pushProject = async (
     entrypoint == null
       ? resolve(rootDir, DEFAULT_ENTRYPOINT)
       : resolve(process.cwd(), entrypoint)
-  const { default: defaultExport, ...nodes } = await loadModule(entrypointPath)
+  const { default: defaultExport, ...exports } =
+    await loadModule(entrypointPath)
+  const { nodes, declarations } = collectDeclarations(exports)
 
   if (defaultExport !== undefined) {
     console.warn(
       `warning: ${entrypointPath} has a default export which will be ignored. ` +
         `Use named exports — each export becomes a ref in the pushed spec.`
     )
+  }
+
+  const contradictions = findContradictions(declarations)
+
+  if (contradictions.length > 0) {
+    console.error(
+      [
+        'The address book could not take these names together:',
+        ...contradictions.map((line) => `  ${line}`),
+      ].join('\n')
+    )
+    process.exitCode = 1
+    return
   }
 
   const requested = { source, commit }
@@ -154,6 +174,56 @@ const pushProject = async (
     }
 
     console.error(error.message)
+    process.exitCode = 1
+  }
+
+  if (declarations.length > 0) {
+    await stageProjectDeclarations(declarations, {
+      apiKey,
+      ...origin,
+      openInBrowser,
+    })
+  }
+}
+
+/**
+ * Puts the names the project declares up for review in the address book. A
+ * constellation does not wait for its names, so a refused import fails the
+ * command but leaves what was pushed in place.
+ */
+const stageProjectDeclarations = async (
+  declarations: Parameters<typeof stageDeclarations>[0],
+  {
+    apiKey,
+    source,
+    commit,
+    openInBrowser,
+  }: Origin & { apiKey: string; openInBrowser: boolean }
+) => {
+  try {
+    const result = await stageDeclarations(declarations, {
+      apiKey,
+      source: source ?? 'zodiac push',
+      commit,
+      book: loadCodegen().addressBook?.entries ?? [],
+    })
+
+    if (!result.changed) {
+      console.log('The address book already has every declared name.')
+      return
+    }
+
+    console.log(`Address book names wait for review: ${result.url}`)
+
+    if (openInBrowser) {
+      await open(result.url)
+    }
+  } catch (error) {
+    if (!(error instanceof ApiRequestError)) {
+      throw error
+    }
+
+    console.error(`The address book import was refused: ${error.message}`)
     process.exitCode = 1
   }
 }

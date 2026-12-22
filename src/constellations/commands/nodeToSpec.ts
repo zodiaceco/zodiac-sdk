@@ -1,6 +1,7 @@
 import { invariant } from '@epic-web/invariant'
 import { ApplyConstellationPayload, ChainId } from '@zodiaceco/api-types'
 import { coercePermission } from 'zodiac-roles-sdk'
+import { findUnknownName, isAddressRef } from '../../addressBook/address'
 import { ConstellationNodeInternal, RoleDef } from '../constellation'
 import {
   assertRecipientChains,
@@ -193,6 +194,18 @@ function resolveRefs(
   from: ConstellationNodeInternal,
   refs: RefsIndex
 ): unknown {
+  if (isAddressRef(value)) {
+    return value.address.toLowerCase()
+  }
+
+  const unknownName = findUnknownName(value)
+
+  if (unknownName != null) {
+    throw new Error(
+      `The address book has no "${unknownName}" on this chain. Name the address where you use it: ["${unknownName}"]({ address: '0x…' }).`
+    )
+  }
+
   if (isConstellationNode(value)) {
     return referenceTo(value, from, refs)
   }

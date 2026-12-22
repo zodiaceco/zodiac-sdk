@@ -3,3 +3,5 @@ dist
 CHANGELOG.md
 # Compared byte for byte with what `zodiac push --dry-run` prints
 scripts/fixtures/constellation-template.specification.json
+# Written by examples/address-book-hints/render.ts
+examples/address-book-hints/generated.d.ts

@@ -88,7 +88,25 @@ const mockAccounts = [
   },
 ]
 
+const mockAddressBook = [
+  {
+    address: '0xaaaa00000000000000000000000000000000aaaa',
+    name: 'Ops wallet',
+    chains: 'all',
+  },
+  {
+    address: '0xbbbb00000000000000000000000000000000bbbb',
+    name: 'Router',
+    chains: [1, 100],
+  },
+]
+
 mock.module('../../api', () => ({
+  AddressBookApiClient: class {
+    getAddressBook() {
+      return Promise.resolve(mockAddressBook)
+    }
+  },
   OrganizationApiClient: class {
     getOrganization() {
       return Promise.resolve({ id: 'org-1', name: 'Test Org' })
@@ -104,6 +122,22 @@ mock.module('../../api', () => ({
 
 describe('pullOrg', () => {
   const tmpDir = join(tmpdir(), `zodiac-os-codegen-test-${Date.now()}`)
+
+  it('writes the address book, by chain', async () => {
+    const rootDir = join(tmpDir, 'address-book')
+    mkdirSync(rootDir, { recursive: true })
+
+    const { pullOrg } = await import('./pullOrg')
+    await pullOrg({ apiKey: 'zodiac_test-key', rootDir })
+
+    const { addressBook } = await import(join(rootDir, '.zodiac', 'index.js'))
+
+    expect(addressBook.names).toEqual({
+      all: { 'Ops wallet': '0xaaaa00000000000000000000000000000000aaaa' },
+      1: { Router: '0xbbbb00000000000000000000000000000000bbbb' },
+      100: { Router: '0xbbbb00000000000000000000000000000000bbbb' },
+    })
+  })
 
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true })
@@ -267,7 +301,9 @@ describe('pullOrg', () => {
       if (
         !ts.isBinaryExpression(expression) ||
         !ts.isPropertyAccessExpression(expression.left) ||
-        expression.left.expression.getText(js) !== 'exports'
+        expression.left.expression.getText(js) !== 'exports' ||
+        // Its type is the address book's own, not the one of its value.
+        expression.left.name.text === 'addressBook'
       ) {
         return []
       }

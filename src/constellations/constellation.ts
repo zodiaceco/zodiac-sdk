@@ -1,6 +1,11 @@
 import type { Address, ChainId } from '@zodiaceco/api-types'
 import { UUID } from 'crypto'
 import {
+  chainAddresses,
+  type AddressRef,
+  type ChainAddressAccessor,
+} from '../addressBook/address'
+import {
   findWorkspace,
   loadCodegen,
   type Account,
@@ -94,7 +99,7 @@ export type NodeRef = Readonly<{
 /** A blockchain address (checksummed or lowercase) or a reference to another
  * node in the constellation. Values are normalized to lowercase before being
  * sent to the API. */
-type AddressOrRef = Address | NodeRef
+type AddressOrRef = Address | NodeRef | AddressRef
 
 /** A role's members: addresses, users or nodes. */
 export type Members = readonly AddressOrRef[]
@@ -129,9 +134,9 @@ export type SafeNode = NodeBase &
     threshold?: number
     /** Safe owner addresses or node references. Absent on a safe bound by
      * address that leaves them as they are on chain. */
-    owners?: readonly (string | NodeRef)[]
+    owners?: readonly AddressOrRef[]
     /** Module addresses or node references enabled on the safe. */
-    modules?: readonly (string | NodeRef)[]
+    modules?: readonly AddressOrRef[]
     /** Whether this safe shall appear as a vault in the workspace. @default false */
     vault?: boolean
   }>
@@ -177,7 +182,7 @@ export type DelayNode = NodeBase &
     /** Seconds a transaction stays executable once its cooldown has passed. */
     expiration?: bigint
     /** Module addresses or node references enabled on the delay. */
-    modules?: readonly (string | NodeRef)[]
+    modules?: readonly AddressOrRef[]
   }>
 
 /** Any complete node that can be passed to `push()`. */
@@ -385,6 +390,17 @@ type ConstellationResult<
   >
   /** Resolve a user's personal safe address on the constellation's chain. */
   user: UserAccessor<C, Ch>
+  /**
+   * The org's address book on the constellation's chain. A name refers to its
+   * address; calling it names an address, which pushing puts up for review in
+   * the address book:
+   *
+   * ```ts
+   * eth.address['Ops wallet']                          // an address the book names
+   * eth.address['Partner treasury']({ address: '0x…' }) // names it on this chain
+   * ```
+   */
+  address: ChainAddressAccessor<Ch>
 }
 
 /** @internal */
@@ -570,5 +586,10 @@ export function constellation<
     roles,
     delay,
     user: userAccessor(),
+    address: chainAddresses(
+      codegen.addressBook?.names ?? { all: {} },
+      codegen.addressBook?.hidden ?? {},
+      opts.chain
+    ),
   } as ConstellationResult<C, W, Ch>
 }
