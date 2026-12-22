@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import ts from 'typescript'
-import { ApiRequestError } from '../../api/handleApiError'
 
 const mockUsers = [
   {
@@ -89,26 +88,23 @@ const mockAccounts = [
   },
 ]
 
-const mockAddressBook = mock(() =>
-  Promise.resolve([
-    {
-      address: '0xaaaa00000000000000000000000000000000aaaa',
-      name: 'Ops wallet',
-      chains: 'all',
-    },
-    {
-      address: '0xbbbb00000000000000000000000000000000bbbb',
-      name: 'Router',
-      chains: [1, 100],
-    },
-  ])
-)
+const mockAddressBook = [
+  {
+    address: '0xaaaa00000000000000000000000000000000aaaa',
+    name: 'Ops wallet',
+    chains: 'all',
+  },
+  {
+    address: '0xbbbb00000000000000000000000000000000bbbb',
+    name: 'Router',
+    chains: [1, 100],
+  },
+]
 
 mock.module('../../api', () => ({
-  ApiRequestError,
   AddressBookApiClient: class {
     getAddressBook() {
-      return mockAddressBook()
+      return Promise.resolve(mockAddressBook)
     }
   },
   OrganizationApiClient: class {
@@ -141,26 +137,6 @@ describe('pullOrg', () => {
       1: { Router: '0xbbbb00000000000000000000000000000000bbbb' },
       100: { Router: '0xbbbb00000000000000000000000000000000bbbb' },
     })
-  })
-
-  it('writes an empty address book when Zodiac serves none', async () => {
-    mockAddressBook.mockImplementationOnce(() =>
-      Promise.reject(
-        new ApiRequestError('404 Not Found', {
-          status: 404,
-          statusText: 'Not Found',
-        })
-      )
-    )
-    const rootDir = join(tmpDir, 'no-address-book')
-    mkdirSync(rootDir, { recursive: true })
-
-    const { pullOrg } = await import('./pullOrg')
-    await pullOrg({ apiKey: 'zodiac_test-key', rootDir })
-
-    const { addressBook } = await import(join(rootDir, '.zodiac', 'index.js'))
-
-    expect(addressBook.entries).toEqual([])
   })
 
   afterEach(() => {

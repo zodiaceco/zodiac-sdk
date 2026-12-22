@@ -3,11 +3,7 @@ import { getAddress } from 'ethers'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { renderAddressBook } from '../../addressBook/codegen'
-import {
-  AddressBookApiClient,
-  ApiRequestError,
-  OrganizationApiClient,
-} from '../../api'
+import { AddressBookApiClient, OrganizationApiClient } from '../../api'
 import { resolveZodiacDir } from '../../paths'
 import type { ResolvedConfig } from '../config'
 
@@ -85,7 +81,7 @@ export const pullOrg = async (config: ResolvedConfig) => {
       orgClient.getOrganization(),
       orgClient.listUsers(),
       orgClient.listAccounts(),
-      pullAddressBook(config),
+      new AddressBookApiClient({ apiKey: config.apiKey }).getAddressBook(),
     ])
   // Named by the workflows that push with an OIDC token instead of a key.
   const organization = { id, name }
@@ -235,22 +231,4 @@ declare global {
 ${addressBook.types}
 `
   )
-}
-
-/**
- * The org's address book. A Zodiac that serves none yet has nothing to name,
- * and the rest of the pull goes ahead.
- */
-const pullAddressBook = async (config: ResolvedConfig) => {
-  try {
-    return await new AddressBookApiClient({
-      apiKey: config.apiKey,
-    }).getAddressBook()
-  } catch (error) {
-    if (error instanceof ApiRequestError && error.status === 404) {
-      return []
-    }
-
-    throw error
-  }
 }
