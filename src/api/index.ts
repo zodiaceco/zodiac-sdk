@@ -1,3 +1,4 @@
+export { AddressBookApiClient } from './addressBook'
 export { ConstellationApiClient } from './constellations'
 export { ApiRequestError, formatIssues } from './handleApiError'
 export { MandateApiClient } from './mandates'

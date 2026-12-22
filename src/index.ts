@@ -1,5 +1,7 @@
 export { c, encodeKey, forAll } from 'zodiac-roles-sdk'
 export type { Annotation, Permission, PermissionSet } from 'zodiac-roles-sdk'
+export { address } from './addressBook/address'
+export type { AddressRef } from './addressBook/address'
 export { EVERYTHING, buildAllowKit } from './allow'
 export type {
   ChainPrefix,

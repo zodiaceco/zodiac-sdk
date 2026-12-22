@@ -19,6 +19,7 @@ const mockSpecify = mock()
 const mockCheck = mock()
 const mockOpen = mock()
 const mockExchange = mock()
+const mockStage = mock()
 
 mock.module('../../constellations/commands', () => ({
   ConstellationRejectedError,
@@ -27,6 +28,9 @@ mock.module('../../constellations/commands', () => ({
   specify: mockSpecify,
 }))
 mock.module('open', () => ({ default: mockOpen }))
+mock.module('../../addressBook/stage', () => ({
+  stageDeclarations: mockStage,
+}))
 mock.module('../../api/oidc', () => ({
   exchangeGitHubOidcToken: mockExchange,
   canRequestGitHubIdToken: () => true,
@@ -38,12 +42,12 @@ const { pushEntrypoint } = await import('./push')
  * An entrypoint module exporting nothing to push, next to a config file
  * holding the API key to push with.
  */
-const createProject = () => {
+const createProject = (source = 'export {}\n') => {
   const dir = mkdtempSync(join(tmpdir(), 'zodiac-push-test-'))
   const entrypoint = join(dir, 'index.ts')
   const config = join(dir, 'zodiac.config.ts')
 
-  writeFileSync(entrypoint, 'export {}\n')
+  writeFileSync(entrypoint, source)
   writeFileSync(config, "export default { apiKey: 'zodiac_from_config' }\n")
 
   return { entrypoint, config }
@@ -57,6 +61,7 @@ describe('pushEntrypoint', () => {
     mockCheck.mockReset()
     mockOpen.mockReset()
     mockExchange.mockReset()
+    mockStage.mockReset()
   })
 
   it('prints what Zodiac refused and fails without a stack trace', async () => {
@@ -499,6 +504,128 @@ describe('pushEntrypoint', () => {
     } finally {
       log.mockRestore()
     }
+  })
+
+  describe('names declared for addresses', () => {
+    const declaring = (
+      ...names: { name: string; address: string; chains: unknown }[]
+    ) =>
+      createProject(
+        names
+          .map(
+            ({ name, address, chains }, index) =>
+              `export const name${index} = ${JSON.stringify({ type: 'ADDRESS', label: name, address, chains })}\n`
+          )
+          .join('')
+      )
+    const ops = '0xaaaa00000000000000000000000000000000aaaa'
+    const router = '0xbbbb00000000000000000000000000000000bbbb'
+
+    it('puts them up for review, from the source pushed from', async () => {
+      mockPush.mockResolvedValue([])
+      mockStage.mockResolvedValue({ changed: true, url: 'https://app/i/1' })
+      const log = spyOn(console, 'log').mockImplementation(() => {})
+
+      try {
+        await pushEntrypoint({
+          ...declaring({ name: 'Ops', address: ops, chains: 'all' }),
+          source: 'https://github.com/org/treasury',
+        })
+
+        expect(mockPush).toHaveBeenCalledWith({}, expect.anything())
+        expect(mockStage).toHaveBeenCalledWith(
+          [{ address: ops, name: 'Ops', chains: 'all' }],
+          expect.objectContaining({
+            apiKey: 'zodiac_from_config',
+            source: 'https://github.com/org/treasury',
+          })
+        )
+        expect(log).toHaveBeenCalledWith(
+          'Address book names wait for review: https://app/i/1'
+        )
+        expect(mockOpen.mock.calls).toEqual([['https://app/i/1']])
+      } finally {
+        log.mockRestore()
+      }
+    })
+
+    it('says when the address book has every name already', async () => {
+      mockPush.mockResolvedValue([])
+      mockStage.mockResolvedValue({ changed: false })
+      const log = spyOn(console, 'log').mockImplementation(() => {})
+
+      try {
+        await pushEntrypoint(
+          declaring({ name: 'Ops', address: ops, chains: 'all' })
+        )
+
+        expect(log).toHaveBeenCalledWith(
+          'The address book already has every declared name.'
+        )
+        expect(mockOpen).not.toHaveBeenCalled()
+      } finally {
+        log.mockRestore()
+      }
+    })
+
+    it('stages nothing when the project declares no names', async () => {
+      mockPush.mockResolvedValue([])
+
+      await pushEntrypoint({ ...createProject(), openInBrowser: false })
+
+      expect(mockStage).not.toHaveBeenCalled()
+    })
+
+    it('refuses names that contradict each other before pushing anything', async () => {
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        await pushEntrypoint(
+          declaring(
+            { name: 'Ops', address: ops, chains: [1] },
+            { name: 'Ops', address: router, chains: [1] }
+          )
+        )
+
+        expect(error).toHaveBeenCalledWith(
+          [
+            'The address book could not take these names together:',
+            `  "Ops" on chain 1 is declared for ${ops} and ${router}.`,
+          ].join('\n')
+        )
+        expect(mockPush).not.toHaveBeenCalled()
+        expect(mockStage).not.toHaveBeenCalled()
+        expect(process.exitCode).toBe(1)
+      } finally {
+        error.mockRestore()
+      }
+    })
+
+    it('keeps what was pushed when the import is refused', async () => {
+      mockPush.mockResolvedValue([])
+      mockStage.mockRejectedValue(
+        new ApiRequestError('The address book import is not valid', {
+          status: 400,
+          statusText: 'Bad Request',
+        })
+      )
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        await pushEntrypoint({
+          ...declaring({ name: 'Ops', address: ops, chains: 'all' }),
+          openInBrowser: false,
+        })
+
+        expect(mockPush).toHaveBeenCalled()
+        expect(error).toHaveBeenCalledWith(
+          'The address book import was refused: The address book import is not valid'
+        )
+        expect(process.exitCode).toBe(1)
+      } finally {
+        error.mockRestore()
+      }
+    })
   })
 
   describe('in a GitHub workflow without an API key', () => {

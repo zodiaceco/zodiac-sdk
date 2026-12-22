@@ -1,6 +1,7 @@
 import type { Address, ChainId } from '@zodiaceco/api-types'
 import type { UUID } from 'crypto'
 import { createRequire } from 'module'
+import type { AddressBookEntry } from './addressBook/changes'
 import { resolveZodiacDir } from './paths'
 
 type User = {
@@ -47,6 +48,18 @@ export type CodegenData = {
   organization?: { readonly id: UUID; readonly name: string }
   users: Readonly<Record<string, User>>
   accounts: Readonly<Record<string, WorkspaceAccounts>>
+  /** The org's address book. Missing from what older versions pulled. */
+  addressBook?: PulledAddressBook
+}
+
+/** What `renderAddressBook` writes for the address book. */
+export type PulledAddressBook = {
+  readonly entries: readonly AddressBookEntry[]
+  readonly names: {
+    readonly all: Readonly<Record<string, Address>>
+    readonly [chain: string]: Readonly<Record<string, Address>>
+  }
+  readonly hidden: { readonly [chain: string]: readonly string[] }
 }
 
 // If `pull-org` has been run, the consumer's `.zodiac/index.d.ts` augments

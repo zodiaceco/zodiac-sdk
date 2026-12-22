@@ -2,7 +2,12 @@ import type { ListedAccount } from '@zodiaceco/api-types'
 import { getAddress } from 'ethers'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { OrganizationApiClient } from '../../api'
+import { renderAddressBook } from '../../addressBook/codegen'
+import {
+  AddressBookApiClient,
+  ApiRequestError,
+  OrganizationApiClient,
+} from '../../api'
 import { resolveZodiacDir } from '../../paths'
 import type { ResolvedConfig } from '../config'
 
@@ -75,11 +80,13 @@ export const pullOrg = async (config: ResolvedConfig) => {
     apiKey: config.apiKey,
   })
 
-  const [{ id, name }, users, workspaceAccounts] = await Promise.all([
-    orgClient.getOrganization(),
-    orgClient.listUsers(),
-    orgClient.listAccounts(),
-  ])
+  const [{ id, name }, users, workspaceAccounts, addressBookEntries] =
+    await Promise.all([
+      orgClient.getOrganization(),
+      orgClient.listUsers(),
+      orgClient.listAccounts(),
+      pullAddressBook(config),
+    ])
   // Named by the workflows that push with an OIDC token instead of a key.
   const organization = { id, name }
 
@@ -176,6 +183,8 @@ export const pullOrg = async (config: ResolvedConfig) => {
     }
   }
 
+  const addressBook = renderAddressBook(addressBookEntries)
+
   const outDir = resolveZodiacDir(config.rootDir)
 
   mkdirSync(outDir, { recursive: true })
@@ -204,6 +213,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.organization = ${toSource(organization, 'value')};
 exports.users = ${toSource(usersRecord, 'value')};
 exports.accounts = ${toSource(accountsRecord, 'value')};
+exports.addressBook = ${addressBook.value};
 `
   )
 
@@ -222,6 +232,25 @@ declare global {
     accounts: typeof accounts;
   }
 }
+${addressBook.types}
 `
   )
+}
+
+/**
+ * The org's address book. A Zodiac that serves none yet has nothing to name,
+ * and the rest of the pull goes ahead.
+ */
+const pullAddressBook = async (config: ResolvedConfig) => {
+  try {
+    return await new AddressBookApiClient({
+      apiKey: config.apiKey,
+    }).getAddressBook()
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 404) {
+      return []
+    }
+
+    throw error
+  }
 }

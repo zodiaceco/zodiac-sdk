@@ -1,7 +1,7 @@
 import { invariant } from '@epic-web/invariant'
 import { ApplyConstellationPayload, ChainId } from '@zodiaceco/api-types'
 import { coercePermission } from 'zodiac-roles-sdk'
-import { findUnknownName, type AddressRef } from '../../addressBook/address'
+import { findUnknownName, isAddressRef } from '../../addressBook/address'
 import { ConstellationNodeInternal, RoleDef } from '../constellation'
 import {
   assertRecipientChains,
@@ -337,12 +337,6 @@ function findPushedRef(
     ? refs.byLabel.get(labelKey(node))
     : refs.byAddress.get(key)
 }
-
-const isAddressRef = (value: unknown): value is AddressRef =>
-  (typeof value === 'object' || typeof value === 'function') &&
-  value != null &&
-  'type' in value &&
-  value.type === 'ADDRESS'
 
 function stringifyBigints(value: unknown): unknown {
   if (typeof value === 'bigint') {

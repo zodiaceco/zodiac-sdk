@@ -220,6 +220,13 @@ export const chainAddresses = <Ch extends ChainId>(
     }
   ) as ChainAddressAccessor<Ch>
 
+/** Whether `value` refers to an address by its name in the address book. */
+export const isAddressRef = (value: unknown): value is AddressRef =>
+  (typeof value === 'object' || typeof value === 'function') &&
+  value != null &&
+  'type' in value &&
+  value.type === 'ADDRESS'
+
 const unknownNames = new WeakMap<object, string>()
 
 /** The name, if `value` is a name the address book does not have, used bare. */

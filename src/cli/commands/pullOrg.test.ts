@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import ts from 'typescript'
+import { ApiRequestError } from '../../api/handleApiError'
 
 const mockUsers = [
   {
@@ -88,7 +89,28 @@ const mockAccounts = [
   },
 ]
 
+const mockAddressBook = mock(() =>
+  Promise.resolve([
+    {
+      address: '0xaaaa00000000000000000000000000000000aaaa',
+      name: 'Ops wallet',
+      chains: 'all',
+    },
+    {
+      address: '0xbbbb00000000000000000000000000000000bbbb',
+      name: 'Router',
+      chains: [1, 100],
+    },
+  ])
+)
+
 mock.module('../../api', () => ({
+  ApiRequestError,
+  AddressBookApiClient: class {
+    getAddressBook() {
+      return mockAddressBook()
+    }
+  },
   OrganizationApiClient: class {
     getOrganization() {
       return Promise.resolve({ id: 'org-1', name: 'Test Org' })
@@ -104,6 +126,42 @@ mock.module('../../api', () => ({
 
 describe('pullOrg', () => {
   const tmpDir = join(tmpdir(), `zodiac-os-codegen-test-${Date.now()}`)
+
+  it('writes the address book, by chain', async () => {
+    const rootDir = join(tmpDir, 'address-book')
+    mkdirSync(rootDir, { recursive: true })
+
+    const { pullOrg } = await import('./pullOrg')
+    await pullOrg({ apiKey: 'zodiac_test-key', rootDir })
+
+    const { addressBook } = await import(join(rootDir, '.zodiac', 'index.js'))
+
+    expect(addressBook.names).toEqual({
+      all: { 'Ops wallet': '0xaaaa00000000000000000000000000000000aaaa' },
+      1: { Router: '0xbbbb00000000000000000000000000000000bbbb' },
+      100: { Router: '0xbbbb00000000000000000000000000000000bbbb' },
+    })
+  })
+
+  it('writes an empty address book when Zodiac serves none', async () => {
+    mockAddressBook.mockImplementationOnce(() =>
+      Promise.reject(
+        new ApiRequestError('404 Not Found', {
+          status: 404,
+          statusText: 'Not Found',
+        })
+      )
+    )
+    const rootDir = join(tmpDir, 'no-address-book')
+    mkdirSync(rootDir, { recursive: true })
+
+    const { pullOrg } = await import('./pullOrg')
+    await pullOrg({ apiKey: 'zodiac_test-key', rootDir })
+
+    const { addressBook } = await import(join(rootDir, '.zodiac', 'index.js'))
+
+    expect(addressBook.entries).toEqual([])
+  })
 
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true })
@@ -276,7 +334,7 @@ describe('pullOrg', () => {
       ]
     })
 
-    expect(asConst).toHaveLength(3)
+    expect(asConst).toHaveLength(4)
 
     writeFileSync(join(tmpDir, 'asConst.ts'), asConst.join('\n'))
     writeFileSync(

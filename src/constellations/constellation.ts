@@ -1,6 +1,10 @@
 import type { Address, ChainId } from '@zodiaceco/api-types'
 import { UUID } from 'crypto'
-import type { AddressRef } from '../addressBook/address'
+import {
+  chainAddresses,
+  type AddressRef,
+  type ChainAddressAccessor,
+} from '../addressBook/address'
 import {
   findWorkspace,
   loadCodegen,
@@ -386,6 +390,17 @@ type ConstellationResult<
   >
   /** Resolve a user's personal safe address on the constellation's chain. */
   user: UserAccessor<C, Ch>
+  /**
+   * The org's address book on the constellation's chain. A name refers to its
+   * address; calling it names an address, which pushing puts up for review in
+   * the address book:
+   *
+   * ```ts
+   * eth.address['Ops wallet']                          // an address the book names
+   * eth.address['Partner treasury']({ address: '0x…' }) // names it on this chain
+   * ```
+   */
+  address: ChainAddressAccessor<Ch>
 }
 
 /** @internal */
@@ -571,5 +586,10 @@ export function constellation<
     roles,
     delay,
     user: userAccessor(),
+    address: chainAddresses(
+      codegen.addressBook?.names ?? { all: {} },
+      codegen.addressBook?.hidden ?? {},
+      opts.chain
+    ),
   } as ConstellationResult<C, W, Ch>
 }
